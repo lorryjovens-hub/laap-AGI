@@ -8,6 +8,7 @@ from .search import FormalTheoremSearch, TheoremSearchHit
 from .proof_cache import ProofCache, ProofCacheKey
 from .ingestion import DeclarationRecord, FormalCorpusIndex, LeanSourceScanner
 from .rag import HybridFormalRetriever, RAGContext, RAGContextBuilder, RetrievalCandidate
+from .knowledge_bridge import FormalKnowledgeBridge, FormalBridgeResult
 __all__ = [
     "FormalDeclaration", "ProofStatus", "ProofDependencyGraph",
     "FormalSource", "FormalSourceKind", "FormalSourceRegistry",
@@ -16,4 +17,5 @@ __all__ = [
     "FormalTheoremSearch", "TheoremSearchHit", "ProofCache", "ProofCacheKey",
     "DeclarationRecord", "FormalCorpusIndex", "LeanSourceScanner",
     "HybridFormalRetriever", "RAGContext", "RAGContextBuilder", "RetrievalCandidate",
+    "FormalKnowledgeBridge", "FormalBridgeResult",
 ]
