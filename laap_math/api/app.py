@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from .service import ResearchAPIService
 
 
@@ -16,13 +18,19 @@ def create_app(service: ResearchAPIService, intelligence=None):
         docs_url="/docs",
         redoc_url="/redoc",
     )
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[],
-        allow_credentials=False,
-        allow_methods=["GET"],
-        allow_headers=["*"],
-    )
+    cors_origins = [
+        origin.strip()
+        for origin in os.getenv("LAAP_CORS_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    if cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET"],
+            allow_headers=["*"],
+        )
 
     @app.get("/health")
     async def health():
