@@ -46,3 +46,5 @@ CREATE TABLE IF NOT EXISTS math_dead_letter (
 
 -- V1.4 read-side research intelligence indexes
 \i research_api.sql
+
+\i research_execution.sql
