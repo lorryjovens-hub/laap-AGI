@@ -37,3 +37,8 @@ CREATE TABLE IF NOT EXISTS math_dead_letter (
 
 -- V1.1 durable incremental sync state
 \i global_sync.sql
+
+
+-- V1.2/V1.3 canonical graph and intelligence tables
+\i graph.sql
+\i graph_intelligence.sql
