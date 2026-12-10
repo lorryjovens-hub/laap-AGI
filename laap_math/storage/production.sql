@@ -60,3 +60,4 @@ CREATE TABLE IF NOT EXISTS math_dead_letter (
 
 -- V1.9 multi-agent research lab
 \i research_lab_v19.sql
+\i ai_mathematician_v20.sql
