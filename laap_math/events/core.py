@@ -28,6 +28,10 @@ class EventType(StrEnum):
     CONTRIBUTION_SUBMITTED = "arena.contribution_submitted"
     CONTRIBUTION_VERIFIED = "arena.contribution_verified"
     MUG_REVISION_CREATED = "mug.revision_created"
+    EXPERIMENT_STARTED = "experiment.started"
+    EXPERIMENT_COMPLETED = "experiment.completed"
+    EXPERIMENT_FAILED = "experiment.failed"
+    FAILURE_RECORDED = "research.failure_recorded"
 
 
 @dataclass(frozen=True)
