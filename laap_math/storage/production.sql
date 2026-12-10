@@ -56,3 +56,7 @@ CREATE TABLE IF NOT EXISTS math_dead_letter (
 
 -- V1.8 MUG research world, evidence and append-only research trace
 \i mug_v18.sql
+
+
+-- V1.9 multi-agent research lab
+\i research_lab_v19.sql
