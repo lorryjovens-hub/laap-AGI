@@ -3,7 +3,8 @@ import os
 from .service import ResearchAPIService
 from ..research_execution import ResearchExecutionService
 from ..research_swarm_v24 import ResearchSwarm, SwarmTaskPlanner, SwarmTaskState
-from ..arena import GlobalResearchArena, ResearchParticipant, ParticipantKind, LiveResearchFeed, LiveEvent, SponsorshipLedger, Sponsorship, SponsorshipStatus, AwardRegistry, Award
+from ..arena import GlobalResearchArena, ResearchParticipant, ParticipantKind, ResearchProblem, ProblemStatus, Contribution, ContributionKind, LiveResearchFeed, LiveEvent, SponsorshipLedger, Sponsorship, SponsorshipStatus, AwardRegistry, Award
+from ..arena.leaderboard import Leaderboard
 
 def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None, arena: GlobalResearchArena | None = None, live: LiveResearchFeed | None = None, sponsorships: SponsorshipLedger | None = None, awards: AwardRegistry | None = None):
     try:
@@ -96,6 +97,46 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         lease=swarm.leases.acquire(task.role,task.objective,task.task_id,owner,ttl_seconds)
         if lease is None: raise HTTPException(status_code=409,detail="task fingerprint already leased")
         return lease.__dict__
+    @app.get("/api/v1/arena/problems")
+    async def arena_problems(status:str|None=None):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        values=arena.problems.values()
+        if status is not None:
+            try: wanted=ProblemStatus(status)
+            except ValueError as exc: raise HTTPException(status_code=400,detail="invalid problem status") from exc
+            values=(p for p in values if p.status is wanted)
+        return {"problems":[p.__dict__ for p in values]}
+    @app.post("/api/v1/arena/problems")
+    async def arena_publish_problem(problem_id:str,title:str,statement:str,domain:str,difficulty:float=Query(0.5,ge=0,le=1),bounty_cents:int=Query(0,ge=0),verification_contract:str="review",canonical_ref:str|None=None):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        try:
+            p=ResearchProblem(problem_id,title,statement,domain,ProblemStatus.OPEN,difficulty,bounty_cents,verification_contract,canonical_ref)
+            arena.publish_problem(p); return p.__dict__
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.post("/api/v1/arena/problems/{problem_id}/activate")
+    async def arena_activate_problem(problem_id:str):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        try: return arena.activate(problem_id).__dict__
+        except KeyError: raise HTTPException(status_code=404,detail="problem not found")
+        except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc)) from exc
+    @app.post("/api/v1/arena/problems/{problem_id}/contributions")
+    async def arena_submit_contribution(problem_id:str,contribution_id:str,author_id:str,kind:str,content_hash:str,parent_ids:str="",score:float=0.0):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        try:
+            c=Contribution(contribution_id,problem_id,author_id,ContributionKind(kind),content_hash, parent_ids=tuple(x for x in parent_ids.split(",") if x), score=score)
+            arena.submit(c); return c.__dict__
+        except KeyError as exc: raise HTTPException(status_code=404,detail=str(exc)) from exc
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.post("/api/v1/arena/contributions/{contribution_id}/verify")
+    async def arena_verify_contribution(contribution_id:str,verification_ref:str,score:float=0.0):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        try: return arena.verify_contribution(contribution_id,verification_ref,score).__dict__
+        except KeyError: raise HTTPException(status_code=404,detail="contribution not found")
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.get("/api/v1/arena/leaderboard")
+    async def arena_leaderboard():
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        return {"entries":[e.__dict__ for e in Leaderboard().from_arena(arena)]}
     @app.get("/api/v1/arena/participants")
     async def arena_participants():
         if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
