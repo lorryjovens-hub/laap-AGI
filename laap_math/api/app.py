@@ -1,25 +1,98 @@
 from __future__ import annotations
+
+import os
+
 from .service import ResearchAPIService
 
-def create_app(service: ResearchAPIService):
+
+def create_app(service: ResearchAPIService, intelligence=None):
     try:
         from fastapi import FastAPI, HTTPException, Query
+        from fastapi.middleware.cors import CORSMiddleware
     except ImportError as exc:
         raise RuntimeError("Install the web extra to run the production API") from exc
-    app = FastAPI(title="LAAP Mathematical Research OS", version="0.5.0")
+
+    app = FastAPI(
+        title="LAAP Mathematical Research OS",
+        version="1.4.0",
+        docs_url="/docs",
+        redoc_url="/redoc",
+    )
+    cors_origins = [
+        origin.strip()
+        for origin in os.getenv("LAAP_CORS_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    if cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET"],
+            allow_headers=["*"],
+        )
+
     @app.get("/health")
-    async def health(): return {"status":"ok","version":"0.5.0"}
+    async def health():
+        return {"status": "ok", "version": "1.4.0"}
+
+    @app.get("/ready")
+    async def ready():
+        return {"status": "ready", "intelligence": intelligence is not None}
+
     @app.get("/api/v1/dashboard")
     async def dashboard():
         from .dashboard import dashboard_snapshot
-        return dashboard_snapshot(service.graph, getattr(service,"memory",None))
+        return dashboard_snapshot(service.graph, getattr(service, "memory", None))
+
     @app.get("/api/v1/entities/{entity_id}")
     async def entity(entity_id: str):
-        value=service.entity(entity_id)
-        if value is None: raise HTTPException(status_code=404,detail="entity not found")
+        value = service.entity(entity_id)
+        if value is None:
+            raise HTTPException(status_code=404, detail="entity not found")
         return value
+
     @app.get("/api/v1/search")
-    async def search(q: str, limit: int = Query(20,ge=1,le=100)):
+    async def search(q: str, limit: int = Query(20, ge=1, le=100)):
         from .schemas import SearchRequest
-        return service.search(SearchRequest(q,limit)).__dict__
+        return service.search(SearchRequest(q, limit)).__dict__
+
+    @app.get("/api/v1/research/context")
+    async def research_context(
+        q: str,
+        limit: int = Query(8, ge=1, le=50),
+        depth: int = Query(1, ge=0, le=3),
+        formal_limit: int = Query(8, ge=0, le=50),
+    ):
+        if intelligence is None:
+            raise HTTPException(status_code=503, detail="research intelligence is not configured")
+        try:
+            context = intelligence.build_context(q, limit, depth, formal_limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "query": context.query,
+            "primary": list(context.primary),
+            "graph_edges": list(context.graph_edges),
+            "formal_declarations": list(context.formal_declarations),
+            "sources": [s.__dict__ for s in context.sources],
+            "warnings": list(context.warnings),
+        }
+
+    @app.get("/api/v1/graph/{canonical_id}/neighbors")
+    async def neighbors(
+        canonical_id: str,
+        depth: int = Query(1, ge=0, le=3),
+    ):
+        if intelligence is None:
+            raise HTTPException(status_code=503, detail="graph intelligence is not configured")
+        try:
+            return {
+                "canonical_id": canonical_id,
+                "depth": depth,
+                "edges": intelligence.graph_service.neighborhood(canonical_id, depth),
+            }
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     return app
