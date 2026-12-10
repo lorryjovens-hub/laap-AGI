@@ -14,7 +14,8 @@ digest=repo_digest.split("@sha256:",1)[1]
 data["lean_image"]=image+"@sha256:"+digest
 data["production_image_digest"]=digest
 data["lake_manifest_sha256"]=hashlib.sha256((ROOT/"lake-manifest.json").read_bytes()).hexdigest()
-canonical={k:data[k] for k in ("lean_image","lean_version","mathlib_revision","lean_source_sha256","production_image_digest","lake_manifest_sha256")}
+data["toolchain_sha256"]=hashlib.sha256((ROOT/"lean-toolchain").read_bytes()).hexdigest()
+canonical={k:data[k] for k in ("lean_image","lean_version","mathlib_revision","lean_source_sha256","production_image_digest","toolchain_sha256","lake_manifest_sha256")}
 data["environment_hash"]=hashlib.sha256(json.dumps(canonical,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 lock_path.write_text(json.dumps(data,indent=2)+"\n")
 print(json.dumps(data,indent=2))
