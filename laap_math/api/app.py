@@ -3,9 +3,10 @@ from __future__ import annotations
 import os
 
 from .service import ResearchAPIService
+from ..research_execution import ResearchExecutionService
 
 
-def create_app(service: ResearchAPIService, intelligence=None):
+def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None):
     try:
         from fastapi import FastAPI, HTTPException, Query
         from fastapi.middleware.cors import CORSMiddleware
@@ -56,6 +57,24 @@ def create_app(service: ResearchAPIService, intelligence=None):
     async def search(q: str, limit: int = Query(20, ge=1, le=100)):
         from .schemas import SearchRequest
         return service.search(SearchRequest(q, limit)).__dict__
+
+    @app.post("/api/v1/research/sessions")
+    async def create_research_session(subject_id: str):
+        if execution is None:
+            raise HTTPException(status_code=503, detail="research execution is not configured")
+        try:
+            return execution.create_session(subject_id).__dict__
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/v1/research/sessions/{session_id}/jobs")
+    async def enqueue_research_job(session_id: str, q: str):
+        if execution is None:
+            raise HTTPException(status_code=503, detail="research execution is not configured")
+        try:
+            return execution.enqueue(session_id, q).__dict__
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/v1/research/context")
     async def research_context(
