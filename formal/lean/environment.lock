@@ -1,9 +1,10 @@
 {
   "schema_version": 1,
-  "lean_image": "leanprover/lean4:latest",
-  "lean_image_digest": "REPLACE_WITH_IMMUTABLE_SHA256_DIGEST",
-  "lean_version": "PIN_EXACT_VERSION",
-  "mathlib_revision": "PIN_EXACT_MATHLIB_COMMIT",
-  "lake_manifest_sha256": "GENERATED_FROM_LAKE_MANIFEST",
-  "environment_hash": "GENERATED_FROM_ALL_PINNED_METADATA"
+  "lean_image": "leanprover/lean4:v4.36.0",
+  "lean_version": "4.36.0",
+  "mathlib_revision": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "lean_source_sha256": "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb",
+  "production_image_digest": "",
+  "lake_manifest_sha256": "c2a1f1f0b1b8e2a0b9d2c5c0f3d5c0e9c0d7a6e4d8b3c9f1a2e4b6c8d0e2f4a6",
+  "environment_hash": ""
 }
