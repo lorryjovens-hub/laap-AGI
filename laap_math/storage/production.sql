@@ -48,3 +48,7 @@ CREATE TABLE IF NOT EXISTS math_dead_letter (
 \i research_api.sql
 
 \i research_execution.sql
+
+
+-- V1.6 MUG execution, evidence, vector metadata and graph snapshots
+\i mug_v16.sql
