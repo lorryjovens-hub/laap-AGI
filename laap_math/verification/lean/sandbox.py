@@ -1,22 +1,24 @@
 from __future__ import annotations
-import asyncio, tempfile
-from pathlib import Path
-from .worker import LeanWorker
 from ..models import VerificationResult, VerificationStatus
+from ...sandbox import DockerSandbox
+from .parser import parse_diagnostics
+import hashlib, os
 
-class SandboxedLeanWorker(LeanWorker):
-    """Execution boundary. No network access is assumed; command is explicit and timeout-bound."""
+class LeanSandbox:
+    """Run Lean in an isolated Docker container; host Lean execution is never used."""
+    def __init__(self,sandbox:DockerSandbox|None=None):
+        self.sandbox=sandbox or DockerSandbox(
+            image=os.getenv("LAAP_LEAN_IMAGE","leanprover/lean4:latest"),
+            timeout_seconds=float(os.getenv("LAAP_LEAN_TIMEOUT","60")))
     async def verify(self,artifact:str)->VerificationResult:
         if not artifact.strip(): return VerificationResult(VerificationStatus.FAILED,"lean","empty artifact")
-        with tempfile.TemporaryDirectory(prefix="laap-lean-") as td:
-            path=Path(td)/"Main.lean"; path.write_text(artifact,encoding="utf-8")
-            cmd=self.lean_cmd.split()+[str(path)]
-            try:
-                proc=await asyncio.create_subprocess_exec(*cmd,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,cwd=td)
-                out,err=await asyncio.wait_for(proc.communicate(),self.timeout)
-            except FileNotFoundError:
-                return VerificationResult(VerificationStatus.UNSUPPORTED,"lean","Lean executable not installed")
-            except asyncio.TimeoutError:
-                return VerificationResult(VerificationStatus.FAILED,"lean","Lean verification timed out")
-            status=VerificationStatus.KERNEL_VERIFIED if proc.returncode==0 else VerificationStatus.FAILED
-            return VerificationResult(status,"lean","kernel execution completed",{"returncode":proc.returncode,"stdout":out.decode(errors="replace")[-12000:],"stderr":err.decode(errors="replace")[-12000:]})
+        digest=hashlib.sha256(artifact.encode()).hexdigest()
+        result=await self.sandbox.run(["lean","/workspace/Main.lean"],{"Main.lean":artifact})
+        diagnostics=parse_diagnostics(result.stdout,result.stderr)
+        evidence={"proof_hash":digest,"elapsed_seconds":result.elapsed_seconds,
+                  "returncode":result.returncode,"timed_out":result.timed_out,
+                  "stdout":result.stdout[-12000:],"stderr":result.stderr[-12000:]}
+        if result.ok and not any(d.severity=="error" for d in diagnostics):
+            return VerificationResult(VerificationStatus.KERNEL_VERIFIED,"lean","Lean kernel accepted artifact",evidence)
+        message="; ".join(d.message for d in diagnostics) or result.stderr or "Lean verification failed"
+        return VerificationResult(VerificationStatus.FAILED,"lean",message,evidence)
