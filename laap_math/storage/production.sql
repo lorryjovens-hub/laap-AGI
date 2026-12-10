@@ -33,3 +33,7 @@ CREATE TABLE IF NOT EXISTS math_dead_letter (
   external_id TEXT, error_type TEXT NOT NULL, error_message TEXT NOT NULL,
   payload JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+
+-- V1.1 durable incremental sync state
+\i global_sync.sql
