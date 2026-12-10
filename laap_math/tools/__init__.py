@@ -1,4 +1,6 @@
 """Permissioned research tools exposed to agents."""
 from .base import ToolContext, ToolResult, ResearchTool
 from .registry import ToolRegistry
-__all__=["ToolContext","ToolResult","ResearchTool","ToolRegistry"]
+from .python import ArithmeticTool
+from .graph import GraphLookupTool
+__all__=["ToolContext","ToolResult","ResearchTool","ToolRegistry","ArithmeticTool","GraphLookupTool"]
