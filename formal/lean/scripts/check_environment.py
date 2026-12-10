@@ -5,8 +5,11 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 LOCK=json.loads((ROOT/"environment.lock").read_text())
 manifest=(ROOT/"lake-manifest.json").read_bytes()
+toolchain=(ROOT/"lean-toolchain").read_bytes()
 if hashlib.sha256(manifest).hexdigest()!=LOCK["lake_manifest_sha256"]:
     raise SystemExit("lake-manifest.json hash mismatch")
+if hashlib.sha256(toolchain).hexdigest()!=LOCK["toolchain_sha256"]:
+    raise SystemExit("lean-toolchain hash mismatch")
 if LOCK["lean_version"]!="4.36.0":
     raise SystemExit("unexpected Lean version")
 if LOCK["mathlib_revision"]!="fc4f59e577feb1a4956671bc04ac18aaaf8cd842":
