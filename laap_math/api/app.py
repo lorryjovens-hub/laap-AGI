@@ -67,6 +67,15 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/api/v1/research/jobs/{job_id}")
+    async def research_job(job_id: str):
+        if execution is None:
+            raise HTTPException(status_code=503, detail="research execution is not configured")
+        job = execution.store.get_job(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="research job not found")
+        return job.__dict__
+
     @app.post("/api/v1/research/sessions/{session_id}/jobs")
     async def enqueue_research_job(session_id: str, q: str):
         if execution is None:
