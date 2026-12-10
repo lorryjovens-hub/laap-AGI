@@ -7,4 +7,4 @@ from .budgets import ModelBudget, BudgetState
 from .runtime import HarnessResult, MathModelRuntime
 from .proof_loop import ProofAttempt, ProofLoopResult, LeanProofLoop
 
-__all__ = ["MathModelCapability","MathModelSpec","MathTaskType","ModelRequest","ModelResponse","MathModelRegistry","MathModelRouter","VerificationResult","VerificationStatus","Verifier","EnsembleResult","MathModelEnsemble"]
+__all__ = ["MathModelCapability","MathModelSpec","MathTaskType","ModelRequest","ModelResponse","MathModelRegistry","MathModelRouter","VerificationResult","VerificationStatus","Verifier","EnsembleResult","MathModelEnsemble","ModelBudget","BudgetState","HarnessResult","MathModelRuntime","ProofAttempt","ProofLoopResult","LeanProofLoop"]
