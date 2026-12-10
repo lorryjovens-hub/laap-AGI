@@ -17,7 +17,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
     @app.get("/health")
     async def health(): return {"status":"ok","version":"2.4.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/ready")
-    async def ready(): return {"status":"ready","intelligence":intelligence is not None,"discovery":discovery is not None}
+    async def ready(): return {"status":"ready","intelligence":intelligence is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/api/v1/dashboard")
     async def dashboard():
         from .dashboard import dashboard_snapshot
