@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "lean_image": "leanprover/lean4:latest",
+  "lean_image_digest": "REPLACE_WITH_IMMUTABLE_SHA256_DIGEST",
+  "lean_version": "PIN_EXACT_VERSION",
+  "mathlib_revision": "PIN_EXACT_MATHLIB_COMMIT",
+  "lake_manifest_sha256": "GENERATED_FROM_LAKE_MANIFEST",
+  "environment_hash": "GENERATED_FROM_ALL_PINNED_METADATA"
+}
