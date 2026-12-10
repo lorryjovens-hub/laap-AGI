@@ -26,6 +26,8 @@ class ExperimentService:
             if self.events:
                 self.events.emit(EventType.EXPERIMENT_FAILED, result.run_id,
                                  {"failure_id":failure.failure_id,"error":result.summary}, 2)
+                self.events.emit(EventType.FAILURE_RECORDED, failure.failure_id,
+                                 {"kind":failure.kind.value,"objective_id":failure.objective_id,"fingerprint":failure.fingerprint}, 3)
             return result
         payload={"run_id":result.run_id,"result_hash":result.result_hash,
                  "counterexample_found":result.counterexample_found,"supports_hypothesis":result.supports_hypothesis}
