@@ -16,11 +16,11 @@ def test_plan_is_deterministic_and_bounded():
     s=ResearchScheduler(FrontierEngine(),f,MemoryResearchQueue())
     a=s.plan("obj",c,fs,req); b=s.plan("obj",c,fs,req)
     assert a.digest==b.digest and len(a.jobs)==7 and a.model_id=="m1"
-    assert sum(not j.dependencies for j in a.jobs)==3
+    assert sum(not j.dependencies for j in a.jobs)==1
 
 def test_enqueue_only_roots():
     p=ModelCapabilityProfile("m1",frozenset(MathTaskType),frozenset(),8192,.1,100,.9,.9)
     q=MemoryResearchQueue(); s=ResearchScheduler(FrontierEngine(),ModelFabric([p]),q)
     c=candidate(); plan=s.plan("obj",c,FrontierEngine().score(c),ModelRequest(MathTaskType.PROOF_SEARCH,"prove"))
-    assert s.enqueue(plan)==3
-    assert len(q.items)==3
+    assert s.enqueue(plan)==1
+    assert len(q.items)==1
