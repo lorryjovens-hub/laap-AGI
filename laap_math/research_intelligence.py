@@ -88,16 +88,15 @@ class ResearchIntelligence:
             except Exception as exc:
                 warnings.append(f"graph retrieval failed for {canonical_id}: {type(exc).__name__}")
 
-            declaration_id = row.get("formal_declaration_id")
-            if declaration_id and self.formal_retriever and formal_limit:
-                try:
-                    hits = self.formal_retriever.retrieve(str(declaration_id), formal_limit)
-                    formal.extend(
-                        {"declaration_id": h.declaration_id, "score": h.score}
-                        for h in hits
-                    )
-                except Exception:
-                    warnings.append(f"formal retrieval failed for {canonical_id}")
+        if self.formal_retriever and formal_limit:
+            try:
+                hits = self.formal_retriever.retrieve(query, formal_limit)
+                formal.extend(
+                    {"declaration_id": h.declaration_id, "score": h.score}
+                    for h in hits
+                )
+            except Exception:
+                warnings.append("formal retrieval failed")
 
         sources = self._sources(primary)
         return ResearchContext(
