@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from enum import StrEnum
 from hashlib import sha256
 from typing import Any, Awaitable, Callable, Mapping, Protocol
@@ -115,7 +115,7 @@ class SwarmRun:
 
 
 class SwarmAgentExecutor(Protocol):
-    async def execute(self, task: SwarmTask, context: str = "") -> AgentFinding | SwarmFinding:
+    def execute(self, task: SwarmTask, context: str = "") -> Awaitable[AgentFinding | SwarmFinding] | AgentFinding | SwarmFinding:
         ...
 
 
@@ -170,8 +170,7 @@ class SwarmLeaseManager:
         current = self._leases.get(fp)
         if current is not None and current.expires_at > now and current.task_id != task_id:
             return None
-        lease = SwarmLease(fp, task_id, owner, now, now.timestamp() and now.replace(microsecond=now.microsecond))
-        lease = replace(lease, expires_at=now.replace(microsecond=now.microsecond) + __import__("datetime").timedelta(seconds=ttl_seconds))
+        lease = SwarmLease(fp, task_id, owner, now, now + timedelta(seconds=ttl_seconds))
         self._leases[fp] = lease
         return lease
 
