@@ -80,7 +80,7 @@ class ResearchIntelligence:
         formal: list[dict[str, Any]] = []
 
         for row in primary:
-            canonical_id = row.get("id") or row.get("canonical_id")
+            canonical_id = row.get("id") or row.get("entity_id") or row.get("canonical_id")
             if not canonical_id:
                 continue
             try:
