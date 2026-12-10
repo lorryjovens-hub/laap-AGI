@@ -32,6 +32,12 @@ class EventType(StrEnum):
     EXPERIMENT_COMPLETED = "experiment.completed"
     EXPERIMENT_FAILED = "experiment.failed"
     FAILURE_RECORDED = "research.failure_recorded"
+    RESEARCH_JOB_CREATED = "research.job_created"
+    RESEARCH_JOB_QUEUED = "research.job_queued"
+    RESEARCH_JOB_STARTED = "research.job_started"
+    RESEARCH_JOB_COMPLETED = "research.job_completed"
+    RESEARCH_JOB_FAILED = "research.job_failed"
+    RESEARCH_JOB_BLOCKED = "research.job_blocked"
 
 
 @dataclass(frozen=True)
