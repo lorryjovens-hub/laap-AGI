@@ -3,19 +3,21 @@ import os
 from .service import ResearchAPIService
 from ..research_execution import ResearchExecutionService
 from ..research_swarm_v24 import ResearchSwarm, SwarmTaskPlanner, SwarmTaskState
+from ..arena import GlobalResearchArena, ResearchParticipant, ParticipantKind, ResearchProblem, ProblemStatus, Contribution, ContributionKind, LiveResearchFeed, LiveEvent, SponsorshipLedger, Sponsorship, SponsorshipStatus, AwardRegistry, Award
+from ..arena.leaderboard import Leaderboard
 
-def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None):
+def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None, arena: GlobalResearchArena | None = None, live: LiveResearchFeed | None = None, sponsorships: SponsorshipLedger | None = None, awards: AwardRegistry | None = None):
     try:
         from fastapi import FastAPI, HTTPException, Query
         from fastapi.middleware.cors import CORSMiddleware
     except ImportError as exc:
         raise RuntimeError("Install the web extra to run the production API") from exc
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.4.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="2.6.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
     @app.get("/health")
-    async def health(): return {"status":"ok","version":"2.4.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
+    async def health(): return {"status":"ok","version":"2.6.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/ready")
     async def ready(): return {"status":"ready","intelligence":intelligence is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/api/v1/dashboard")
@@ -95,6 +97,96 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         lease=swarm.leases.acquire(task.role,task.objective,task.task_id,owner,ttl_seconds)
         if lease is None: raise HTTPException(status_code=409,detail="task fingerprint already leased")
         return lease.__dict__
+    @app.get("/api/v1/arena/problems")
+    async def arena_problems(status:str|None=None):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        values=arena.problems.values()
+        if status is not None:
+            try: wanted=ProblemStatus(status)
+            except ValueError as exc: raise HTTPException(status_code=400,detail="invalid problem status") from exc
+            values=(p for p in values if p.status is wanted)
+        return {"problems":[p.__dict__ for p in values]}
+    @app.post("/api/v1/arena/problems")
+    async def arena_publish_problem(problem_id:str,title:str,statement:str,domain:str,difficulty:float=Query(0.5,ge=0,le=1),bounty_cents:int=Query(0,ge=0),verification_contract:str="review",canonical_ref:str|None=None):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        try:
+            p=ResearchProblem(problem_id,title,statement,domain,ProblemStatus.OPEN,difficulty,bounty_cents,verification_contract,canonical_ref)
+            arena.publish_problem(p); return p.__dict__
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.post("/api/v1/arena/problems/{problem_id}/activate")
+    async def arena_activate_problem(problem_id:str):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        try: return arena.activate(problem_id).__dict__
+        except KeyError: raise HTTPException(status_code=404,detail="problem not found")
+        except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc)) from exc
+    @app.post("/api/v1/arena/problems/{problem_id}/contributions")
+    async def arena_submit_contribution(problem_id:str,contribution_id:str,author_id:str,kind:str,content_hash:str,parent_ids:str="",score:float=0.0):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        try:
+            c=Contribution(contribution_id,problem_id,author_id,ContributionKind(kind),content_hash, parent_ids=tuple(x for x in parent_ids.split(",") if x), score=score)
+            arena.submit(c); return c.__dict__
+        except KeyError as exc: raise HTTPException(status_code=404,detail=str(exc)) from exc
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.post("/api/v1/arena/contributions/{contribution_id}/verify")
+    async def arena_verify_contribution(contribution_id:str,verification_ref:str,score:float=0.0):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        try: return arena.verify_contribution(contribution_id,verification_ref,score).__dict__
+        except KeyError: raise HTTPException(status_code=404,detail="contribution not found")
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.get("/api/v1/arena/leaderboard")
+    async def arena_leaderboard():
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        return {"entries":[e.__dict__ for e in Leaderboard().from_arena(arena)]}
+    @app.get("/api/v1/arena/participants")
+    async def arena_participants():
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        return {"participants":[p.__dict__ for p in sorted(arena.participants.values(),key=lambda x:x.participant_id)]}
+    @app.post("/api/v1/arena/participants")
+    async def arena_register_participant(participant_id:str,display_name:str,kind:str,country_code:str|None=None):
+        if arena is None: raise HTTPException(status_code=503,detail="research arena is not configured")
+        try:
+            p=ResearchParticipant(participant_id,display_name,ParticipantKind(kind),country_code)
+            arena.register_participant(p); return p.__dict__
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.get("/api/v1/arena/live/{problem_id}")
+    async def arena_live(problem_id:str,limit:int=Query(50,ge=1,le=500)):
+        if live is None: raise HTTPException(status_code=503,detail="live research feed is not configured")
+        return {"events":[e.__dict__ for e in live.tail(problem_id,limit)]}
+    @app.post("/api/v1/arena/live/{problem_id}")
+    async def arena_publish_live(problem_id:str,event_id:str,actor_id:str,kind:str,sequence:int,payload:dict|None=None):
+        if live is None: raise HTTPException(status_code=503,detail="live research feed is not configured")
+        try:
+            e=LiveEvent(event_id,problem_id,actor_id,sequence,kind,payload or {}); live.publish(e); return e.__dict__
+        except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc)) from exc
+    @app.get("/api/v1/arena/sponsorships")
+    async def arena_sponsorships():
+        if sponsorships is None: raise HTTPException(status_code=503,detail="sponsorship ledger is not configured")
+        return {"sponsorships":[s.__dict__ for s in sponsorships.records.values()]}
+    @app.post("/api/v1/arena/sponsorships")
+    async def arena_pledge(sponsorship_id:str,problem_id:str,sponsor_id:str,amount_cents:int):
+        if sponsorships is None: raise HTTPException(status_code=503,detail="sponsorship ledger is not configured")
+        try:
+            s=Sponsorship(sponsorship_id,problem_id,sponsor_id,amount_cents); sponsorships.pledge(s); return s.__dict__
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.post("/api/v1/arena/sponsorships/{sponsorship_id}/transition")
+    async def arena_sponsorship_transition(sponsorship_id:str,status:str):
+        if sponsorships is None: raise HTTPException(status_code=503,detail="sponsorship ledger is not configured")
+        try: return sponsorships.transition(sponsorship_id,SponsorshipStatus(status)).__dict__
+        except KeyError: raise HTTPException(status_code=404,detail="sponsorship not found")
+        except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc)) from exc
+    @app.get("/api/v1/arena/awards")
+    async def arena_awards(year:int|None=None):
+        if awards is None: raise HTTPException(status_code=503,detail="award registry is not configured")
+        values=tuple(awards.awards.values()) if year is None else awards.by_year(year)
+        return {"awards":[a.__dict__ for a in values]}
+    @app.post("/api/v1/arena/awards/nominations")
+    async def arena_nominate_award(award_id:str,title:str,year:int,recipient_ids:str,evidence_refs:str):
+        if awards is None: raise HTTPException(status_code=503,detail="award registry is not configured")
+        try:
+            a=Award(award_id,title,year,tuple(x for x in recipient_ids.split(",") if x),tuple(x for x in evidence_refs.split(",") if x))
+            awards.nominate(a); return a.__dict__
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+
     @app.get("/api/v1/mug/snapshot")
     async def mug_snapshot(graph_revision:str="live"):
         if mug is None: raise HTTPException(status_code=503,detail="MUG is not configured")
