@@ -29,7 +29,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             CORSMiddleware,
             allow_origins=cors_origins,
             allow_credentials=False,
-            allow_methods=["GET"],
+            allow_methods=["GET", "POST"],
             allow_headers=["*"],
         )
 
@@ -84,6 +84,14 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             return execution.enqueue(session_id, q).__dict__
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/v1/mug/snapshot")
+    async def mug_snapshot(graph_revision: str = "live"):
+        if mug is None:
+            raise HTTPException(status_code=503, detail="MUG is not configured")
+        from ..mug_snapshot import snapshot_graph
+        snapshot = snapshot_graph(mug, graph_revision)
+        return snapshot.__dict__
 
     @app.get("/api/v1/mug/tile")
     async def mug_tile(center: str, depth: int = Query(1, ge=0, le=3), limit: int = Query(200, ge=1, le=500)):
