@@ -52,3 +52,7 @@ CREATE TABLE IF NOT EXISTS math_dead_letter (
 
 -- V1.6 MUG execution, evidence, vector metadata and graph snapshots
 \i mug_v16.sql
+
+
+-- V1.8 MUG research world, evidence and append-only research trace
+\i mug_v18.sql
