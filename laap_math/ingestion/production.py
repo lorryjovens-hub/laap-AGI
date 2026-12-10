@@ -25,8 +25,9 @@ class IngestionRun:
 
 class ProductionIngestionRunner:
     def __init__(self, sink: Callable[[dict[str, Any]], None] | None = None,
-                 artifact_store=None, dead_letter: Callable[[dict[str, Any]], None] | None = None) -> None:
-        self.sink, self.artifact_store, self.dead_letter = sink, artifact_store, dead_letter
+                 artifact_store=None, dead_letter: Callable[[dict[str, Any]], None] | None = None,
+                 graph_sink: Callable[[Any], None] | None = None) -> None:
+        self.sink, self.artifact_store, self.dead_letter, self.graph_sink = sink, artifact_store, dead_letter, graph_sink
 
     def run(self, connector: SourceConnector, revision: str, cursor: str | None = None, limit: int = 100) -> IngestionRun:
         run_id = str(uuid.uuid4())
@@ -49,6 +50,8 @@ class ProductionIngestionRunner:
                                    "source_id": normalized.source_id, "external_id": normalized.external_id,
                                    "record_type": normalized.record_type, "payload": dict(normalized.payload),
                                    "provenance_hash": normalized.provenance_hash})
+                    if self.graph_sink:
+                        self.graph_sink(normalized)
                     accepted += 1
                 except Exception as exc:
                     errors += 1
