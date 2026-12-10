@@ -79,3 +79,77 @@ class ResearchWorker:
             if x is None: break
             out.append(x)
         return out
+
+
+class PostgresResearchQueue:
+    """Production queue adapter. Requires psycopg and the V1.6 schema."""
+    def __init__(self, connection_factory):
+        self.connection_factory = connection_factory
+
+    def enqueue(self, item):
+        with self.connection_factory() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """INSERT INTO math_research_queue
+                       (job_id, available_at, attempts, max_attempts, state, idempotency_key)
+                       VALUES (%s,%s,%s,%s,%s,%s)
+                       ON CONFLICT (job_id) DO NOTHING""",
+                    (item.job_id, item.available_at, item.attempts, item.max_attempts,
+                     item.state.value, item.idempotency_key),
+                )
+            conn.commit()
+
+    def claim(self, worker_id, lease_seconds=300):
+        with self.connection_factory() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """WITH candidate AS (
+                         SELECT job_id FROM math_research_queue
+                         WHERE state='queued' AND available_at <= now()
+                         ORDER BY available_at, job_id
+                         FOR UPDATE SKIP LOCKED LIMIT 1
+                       )
+                       UPDATE math_research_queue q
+                       SET state='running', attempts=q.attempts+1,
+                           leased_by=%s, lease_until=now() + (%s * interval '1 second')
+                       FROM candidate c WHERE q.job_id=c.job_id
+                       RETURNING q.job_id,q.available_at,q.attempts,q.max_attempts,q.state,
+                                 q.leased_by,q.lease_until,q.idempotency_key,q.last_error""",
+                    (worker_id, lease_seconds),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        if row is None:
+            return None
+        return QueueItem(row[0], row[1], row[2], row[3], QueueState(row[4]), row[5], row[6], row[7], row[8])
+
+    def ack(self, job_id):
+        with self.connection_factory() as conn:
+            with conn.cursor() as cur:
+                cur.execute("UPDATE math_research_queue SET state='succeeded',leased_by=NULL,lease_until=NULL WHERE job_id=%s", (job_id,))
+            conn.commit()
+
+    def fail(self, job_id, error, retry_delay_seconds=0):
+        with self.connection_factory() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """UPDATE math_research_queue
+                       SET state=CASE WHEN attempts < max_attempts THEN 'queued' ELSE 'failed' END,
+                           available_at=CASE WHEN attempts < max_attempts
+                               THEN now() + (%s * interval '1 second') ELSE available_at END,
+                           leased_by=NULL, lease_until=NULL, last_error=%s
+                       WHERE job_id=%s""",
+                    (retry_delay_seconds, error, job_id),
+                )
+            conn.commit()
+
+    def recover_expired(self):
+        with self.connection_factory() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE math_research_queue SET state='queued',leased_by=NULL,lease_until=NULL "
+                    "WHERE state='running' AND lease_until <= now()"
+                )
+                count = cur.rowcount
+            conn.commit()
+        return count
