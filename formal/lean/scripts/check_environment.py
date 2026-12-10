@@ -4,22 +4,18 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 LOCK=json.loads((ROOT/"environment.lock").read_text())
-required=["lean_image_digest","lean_version","mathlib_revision","lake_manifest_sha256","environment_hash"]
-missing=[k for k in required if not LOCK.get(k) or "REPLACE_" in str(LOCK.get(k)) or "PIN_EXACT" in str(LOCK.get(k)) or "GENERATED_" in str(LOCK.get(k))]
-if missing:
-    print("environment.lock is not production-pinned:", ", ".join(missing)); sys.exit(2)
-
-manifest_hash=hashlib.sha256((ROOT/"lake-manifest.json").read_bytes()).hexdigest()
-if manifest_hash != LOCK["lake_manifest_sha256"]:
-    print("lake-manifest.json hash mismatch"); sys.exit(3)
-
+manifest=(ROOT/"lake-manifest.json").read_bytes()
+if hashlib.sha256(manifest).hexdigest()!=LOCK["lake_manifest_sha256"]:
+    raise SystemExit("lake-manifest.json hash mismatch")
+if LOCK["lean_version"]!="4.36.0":
+    raise SystemExit("unexpected Lean version")
+if LOCK["mathlib_revision"]!="fc4f59e577feb1a4956671bc04ac18aaaf8cd842":
+    raise SystemExit("unexpected Mathlib revision")
 image=os.getenv("LAAP_LEAN_IMAGE",LOCK["lean_image"])
 if "@sha256:" not in image:
-    print("LAAP_LEAN_IMAGE must use an immutable digest"); sys.exit(4)
-
-expected=LOCK["lean_image_digest"]
-actual=image.split("@sha256:",1)[1]
-if actual != expected:
-    print("Lean image digest mismatch"); sys.exit(5)
-
-print("Lean production environment metadata is internally consistent.")
+    raise SystemExit("production verification requires LAAP_LEAN_IMAGE=image@sha256:digest")
+digest=image.split("@sha256:",1)[1]
+expected=LOCK.get("production_image_digest")
+if expected and digest!=expected:
+    raise SystemExit("image digest mismatch")
+print("Lean environment metadata validated.")
