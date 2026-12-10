@@ -17,3 +17,7 @@ __all__ = ["SourceConnector", "SourceRecord", "IngestionPipeline", "IngestionRes
            "HttpSourceConnector", "ArxivAtomConnector", "GithubJsonConnector",
            "CanonicalRecord", "canonical_key", "normalize_record", "IngestionRun",
            "ProductionIngestionRunner"]
+
+from .scheduler import SourcePolicy, SchedulerState, SourceScheduler
+from .checkpoint_store import CursorCheckpoint, CheckpointStore, MemoryCheckpointStore, PostgresCheckpointStore
+from .global_sync import SyncResult, GlobalSyncCoordinator
