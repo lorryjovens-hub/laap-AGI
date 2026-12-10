@@ -3,20 +3,20 @@ import os
 from .service import ResearchAPIService
 from ..research_execution import ResearchExecutionService
 
-def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None):
+def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None):
     try:
         from fastapi import FastAPI, HTTPException, Query
         from fastapi.middleware.cors import CORSMiddleware
     except ImportError as exc:
         raise RuntimeError("Install the web extra to run the production API") from exc
-    app=FastAPI(title="LAAP Mathematical Research OS",version="1.8.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="2.2.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
     @app.get("/health")
-    async def health(): return {"status":"ok","version":"1.8.0","mug":mug is not None,"world":world is not None}
+    async def health(): return {"status":"ok","version":"2.2.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None}
     @app.get("/ready")
-    async def ready(): return {"status":"ready","intelligence":intelligence is not None}
+    async def ready(): return {"status":"ready","intelligence":intelligence is not None,"discovery":discovery is not None}
     @app.get("/api/v1/dashboard")
     async def dashboard():
         from .dashboard import dashboard_snapshot
@@ -45,6 +45,24 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
     async def enqueue_research_job(session_id:str,q:str):
         if execution is None: raise HTTPException(status_code=503,detail="research execution is not configured")
         try: return execution.enqueue(session_id,q).__dict__
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.get("/api/v1/discovery/frontier")
+    async def discovery_frontier(limit:int=Query(50,ge=1,le=1000)):
+        if discovery is None: raise HTTPException(status_code=503,detail="discovery engine is not configured")
+        return {"candidates":[c.__dict__ for c in discovery.frontier(limit)]}
+    @app.get("/api/v1/discovery/candidates/{candidate_id}")
+    async def discovery_candidate(candidate_id:str):
+        if discovery is None: raise HTTPException(status_code=503,detail="discovery engine is not configured")
+        c=discovery.candidates.get(candidate_id)
+        if c is None: raise HTTPException(status_code=404,detail="discovery candidate not found")
+        return c.__dict__
+    @app.post("/api/v1/discovery/candidates/{candidate_id}/triage")
+    async def triage_candidate(candidate_id:str,action:str,rationale:str,evidence_ids:str="",actor:str="api"):
+        if discovery is None: raise HTTPException(status_code=503,detail="discovery engine is not configured")
+        try:
+            ids=tuple(x for x in evidence_ids.split(",") if x)
+            return discovery.triage(candidate_id,action,rationale,ids,actor).__dict__
+        except KeyError: raise HTTPException(status_code=404,detail="discovery candidate not found")
         except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
     @app.get("/api/v1/mug/snapshot")
     async def mug_snapshot(graph_revision:str="live"):
