@@ -14,7 +14,9 @@ def test_source_registry_and_pipeline_deduplicate():
 
 def test_proof_dependency_graph():
     g = ProofDependencyGraph()
-    g.add(FormalDeclaration("d", "foo", "theorem", "P", ProofStatus.KERNEL_VERIFIED, dependencies=("a",)))
+    g.add(FormalDeclaration("d", "foo", "theorem", "P",
+                            proof_status=ProofStatus.KERNEL_VERIFIED,
+                            dependencies=("a",)))
     g.add(FormalDeclaration("a", "bar", "lemma", "Q", dependencies=("b",)))
     g.add(FormalDeclaration("b", "baz", "definition", "R"))
     assert [x.declaration_id for x in g.transitive_dependencies("d")] == ["a", "b"]
