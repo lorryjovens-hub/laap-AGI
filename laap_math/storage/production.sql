@@ -42,3 +42,7 @@ CREATE TABLE IF NOT EXISTS math_dead_letter (
 -- V1.2/V1.3 canonical graph and intelligence tables
 \i graph.sql
 \i graph_intelligence.sql
+
+
+-- V1.4 read-side research intelligence indexes
+\\i research_api.sql
