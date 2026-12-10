@@ -18,19 +18,19 @@ class PostgresRepository:
                 VALUES (%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, statement=EXCLUDED.statement,
                 status=EXCLUDED.status, metadata=EXCLUDED.metadata, source_ids=EXCLUDED.source_ids,
-                updated_at=now()""", (entity.id, entity.entity_type.value, entity.name, entity.statement,
+                updated_at=now()""", (entity.id, entity.type.value, entity.name, entity.statement,
                 entity.status.value, self._json(entity.metadata), self._json(entity.source_ids)))
 
     def get_entity(self, entity_id: str) -> MathEntity | None:
         with self._psycopg.connect(self.dsn) as conn:
             row = conn.execute("SELECT id,entity_type,name,statement,status,metadata,source_ids FROM math_entity WHERE id=%s", (entity_id,)).fetchone()
         if not row: return None
-        return MathEntity(id=row[0], entity_type=row[1], name=row[2], statement=row[3], status=row[4], metadata=row[5], source_ids=row[6])
+        return MathEntity(id=row[0], type=row[1], name=row[2], statement=row[3], status=row[4], metadata=row[5], source_ids=row[6])
 
     def iter_entities(self) -> Iterable[MathEntity]:
         with self._psycopg.connect(self.dsn) as conn:
             rows = conn.execute("SELECT id,entity_type,name,statement,status,metadata,source_ids FROM math_entity ORDER BY id").fetchall()
-        return [MathEntity(id=r[0], entity_type=r[1], name=r[2], statement=r[3], status=r[4], metadata=r[5], source_ids=r[6]) for r in rows]
+        return [MathEntity(id=r[0], type=r[1], name=r[2], statement=r[3], status=r[4], metadata=r[5], source_ids=r[6]) for r in rows]
 
     def put_edge(self, edge: MathEdge) -> None:
         with self._psycopg.connect(self.dsn) as conn:
