@@ -7,4 +7,3 @@ RUN lake env lean --version
 RUN lake env lean LaapFormal.lean
 
 USER 1000:1000
-ENTRYPOINT ["lake","env","lean"]
