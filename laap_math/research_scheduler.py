@@ -33,7 +33,7 @@ class ResearchExecutionPlan:
     model_id:str|None; digest:str
     @staticmethod
     def digest_for(jobs:Iterable[ResearchJob])->str:
-        raw="\n".join(f"{j.job_id}|{j.kind.value}|{",".join(j.dependencies)}|{j.model_id}" for j in jobs)
+        raw="\n".join(j.job_id+"|"+j.kind.value+"|"+",".join(j.dependencies)+"|"+str(j.model_id) for j in jobs)
         return sha256(raw.encode()).hexdigest()
 
 @dataclass(frozen=True)
