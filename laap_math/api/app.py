@@ -6,7 +6,7 @@ from .service import ResearchAPIService
 from ..research_execution import ResearchExecutionService
 
 
-def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None):
+def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None):
     try:
         from fastapi import FastAPI, HTTPException, Query
         from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +15,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
 
     app = FastAPI(
         title="LAAP Mathematical Research OS",
-        version="1.4.0",
+        version="1.6.0",
         docs_url="/docs",
         redoc_url="/redoc",
     )
@@ -35,7 +35,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "version": "1.4.0"}
+        return {"status": "ok", "version": "1.6.0", "mug": mug is not None}
 
     @app.get("/ready")
     async def ready():
@@ -84,6 +84,17 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             return execution.enqueue(session_id, q).__dict__
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/v1/mug/tile")
+    async def mug_tile(center: str, depth: int = Query(1, ge=0, le=3), limit: int = Query(200, ge=1, le=500)):
+        if mug is None:
+            raise HTTPException(status_code=503, detail="MUG is not configured")
+        from ..mug_visualization import build_mug_tile
+        try:
+            tile = build_mug_tile(mug, center, depth, limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"center": tile.center, "depth": tile.depth, "nodes": list(tile.nodes), "edges": list(tile.edges)}
 
     @app.get("/api/v1/research/context")
     async def research_context(
