@@ -1,8 +1,7 @@
 name = "laap-formal"
 version = "0.1.0"
-defaultTargets = ["LaapFormal"]
 
 [[require]]
 name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4.git"
-rev = "PIN_IN_ENVIRONMENT_LOCK"
+rev = "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
