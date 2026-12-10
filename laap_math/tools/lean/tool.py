@@ -8,5 +8,5 @@ class LeanVerificationTool:
     async def execute(self,arguments:dict,context:ToolContext)->ToolResult:
         artifact=str(arguments.get("artifact",""))
         result=await self.worker.verify(artifact)
-        return ToolResult(self.name,result.status.value=="KERNEL_VERIFIED",
-                          result.message,result.evidence,result.evidence)
+        ok=result.status.value=="KERNEL_VERIFIED"
+        return ToolResult(self.name,ok,result.message,None if ok else result.message,result.evidence)
