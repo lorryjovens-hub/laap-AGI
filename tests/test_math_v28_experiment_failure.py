@@ -6,7 +6,7 @@ from laap_math.evidence_kernel import EvidenceKind, EvidenceTrust
 from laap_math.events import EventService, EventType, InMemoryOutbox
 
 def test_experiment_spec_identity_is_deterministic():
-    a=ExperimentSpec.create("obj","symbolic","check",parameters={"b":2,"a":1},seed=7)
+    a=ExperimentSpec.create("obj",ExperimentKind.SYMBOLIC,"check",parameters={"b":2,"a":1},seed=7)
     b=ExperimentSpec.create("obj","symbolic","check",parameters={"a":1,"b":2},seed=7)
     assert a.spec_id==b.spec_id
 
