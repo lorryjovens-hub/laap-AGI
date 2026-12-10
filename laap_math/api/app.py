@@ -2,21 +2,22 @@ from __future__ import annotations
 import os
 from .service import ResearchAPIService
 from ..research_execution import ResearchExecutionService
+from ..research_swarm_v24 import ResearchSwarm, SwarmTaskPlanner, SwarmTaskState
 
-def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None):
+def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None):
     try:
         from fastapi import FastAPI, HTTPException, Query
         from fastapi.middleware.cors import CORSMiddleware
     except ImportError as exc:
         raise RuntimeError("Install the web extra to run the production API") from exc
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.2.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="2.4.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
     @app.get("/health")
-    async def health(): return {"status":"ok","version":"2.2.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None}
+    async def health(): return {"status":"ok","version":"2.4.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/ready")
-    async def ready(): return {"status":"ready","intelligence":intelligence is not None,"discovery":discovery is not None}
+    async def ready(): return {"status":"ready","intelligence":intelligence is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/api/v1/dashboard")
     async def dashboard():
         from .dashboard import dashboard_snapshot
@@ -64,6 +65,36 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             return discovery.triage(candidate_id,action,rationale,ids,actor).__dict__
         except KeyError: raise HTTPException(status_code=404,detail="discovery candidate not found")
         except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.post("/api/v1/swarm/runs")
+    async def create_swarm_run(run_id:str,objective:str):
+        if swarm is None: raise HTTPException(status_code=503,detail="research swarm is not configured")
+        try:
+            tasks=SwarmTaskPlanner().build(run_id,objective)
+            for task in tasks: swarm.add_task(task)
+            return {"run_id":run_id,"objective":objective,"tasks":[t.__dict__ for t in tasks]}
+        except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+        except RuntimeError as exc: raise HTTPException(status_code=409,detail=str(exc)) from exc
+    @app.get("/api/v1/swarm/runs/{run_id}")
+    async def swarm_run(run_id:str):
+        if swarm is None: raise HTTPException(status_code=503,detail="research swarm is not configured")
+        tasks=[t for t in swarm.tasks.values() if t.run_id==run_id]
+        if not tasks: raise HTTPException(status_code=404,detail="swarm run not found")
+        return swarm.result(run_id,tasks[0].objective.split("\n",1)[0]).__dict__
+    @app.get("/api/v1/swarm/runs/{run_id}/tasks")
+    async def swarm_tasks(run_id:str):
+        if swarm is None: raise HTTPException(status_code=503,detail="research swarm is not configured")
+        tasks=[t for t in swarm.tasks.values() if t.run_id==run_id]
+        if not tasks: raise HTTPException(status_code=404,detail="swarm run not found")
+        return {"tasks":[t.__dict__ for t in sorted(tasks,key=lambda x:x.task_id)]}
+    @app.post("/api/v1/swarm/tasks/{task_id}/claim")
+    async def claim_swarm_task(task_id:str,owner:str="api",ttl_seconds:int=Query(300,ge=1,le=3600)):
+        if swarm is None: raise HTTPException(status_code=503,detail="research swarm is not configured")
+        task=swarm.tasks.get(task_id)
+        if task is None: raise HTTPException(status_code=404,detail="swarm task not found")
+        if task.state not in (SwarmTaskState.PROPOSED,SwarmTaskState.READY): raise HTTPException(status_code=409,detail="swarm task is not claimable")
+        lease=swarm.leases.acquire(task.role,task.objective,task.task_id,owner,ttl_seconds)
+        if lease is None: raise HTTPException(status_code=409,detail="task fingerprint already leased")
+        return lease.__dict__
     @app.get("/api/v1/mug/snapshot")
     async def mug_snapshot(graph_revision:str="live"):
         if mug is None: raise HTTPException(status_code=503,detail="MUG is not configured")
