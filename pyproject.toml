@@ -27,7 +27,7 @@ dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
 
 [project.scripts]
 laap-brain = "laap_brain.api:main"
-laap-aris = "aris_brain.aris_start_all:main"
+laap-aris = "aris_brain.aris_start_all:main"\nlaapd = "laap.life_os.service:main"
 
 [tool.setuptools.packages.find]
 include = [
