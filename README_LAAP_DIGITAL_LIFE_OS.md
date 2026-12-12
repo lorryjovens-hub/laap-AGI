@@ -1,20 +1,53 @@
 # LAAP Digital Life OS
 
-One Brain. Many Bodies. One persistent digital life.
+**One Brain. Many Bodies. One persistent digital life.**
 
-This repository is evolving from the original LAAP/AGI experiments toward a production-oriented Digital Life OS. The current implementation is a dependency-light reference slice designed to make the architecture executable before introducing heavyweight infrastructure.
+The V0.2 stage turns the V0.1 vertical slice into a real architectural control plane while keeping external infrastructure behind explicit adapters.
 
-## Current vertical slice
-LifeProcess -> BodyRegistry -> PolicyEngine -> WorldStore -> MemoryFabric -> Event Trace -> HTTP control surface
+## V0.2 implemented
+
+- Identity Authority — persistent life identity plus short-lived, body-scoped delegated capabilities.
+- Capability Graph — route goals to capabilities, then select an available body provider.
+- Action IR / Action Engine — propose -> route -> authorize -> execute -> verify pipeline.
+- Neural Fabric reference — ordered, target-addressed semantic messages with an offline queue.
+- World Store — event-sourced semantic state with observation/belief separation, idempotency and replay.
+- Memory Fabric — M0 working, M1 episodic, M2 semantic, M3 neural and M4 parametric interfaces; reference consolidation M1 -> M2.
+- EwokOS / KUDA adapters — explicit process/IPC/capability and compute boundaries; no kernel implementation is coupled into Cognitive OS.
+
+## Architecture
+
+    NEXUS / Cognitive Runtime
+                 |
+       +---------+---------+
+       |         |         |
+    identity  capability  action
+       |         |         |
+       +---- Neural Fabric ----+
+                 |
+          +------+------+
+          |             |
+        world         memory
+          |             |
+          +------+------+
+                 |
+           Body Registry
+            /         \
+         PC Body   Android Body
+            \         /
+             \       /
+             EwokOS / KUDA
+
+## Action contract
+
+Goal -> Plan -> ActionIR -> Policy -> Delegated Capability -> Capability Router
+-> Body -> Execution -> Verification -> World Update -> Memory Commit
 
 ## Run
-python -m laap.life_os.service --port 8787
 
-Health: GET /health
-World: GET /v1/world
-Bodies: GET /v1/bodies
+    python -m laap.life_os.service --port 8787
 
-Start life with POST /v1/life/start. Register a body with POST /v1/bodies/register.
+The reference service remains dependency-light. Production deployment will replace the in-memory fabric/store with durable event infrastructure, authenticated transport, persistent memory/vector stores, and a real device registry.
 
 ## Design rule
-Kernel knows resources. Cognitive OS knows meaning. NEXUS supplies intelligence. Bodies provide embodiment. Neural Fabric connects them.
+
+> Kernel knows resources. Cognitive OS knows meaning. NEXUS supplies intelligence. Bodies provide embodiment. Neural Fabric connects them.
