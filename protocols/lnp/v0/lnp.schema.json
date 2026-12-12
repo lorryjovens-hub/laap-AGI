@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://laap.dev/schema/lnp/v0",
+  "title": "LAAP Neural Protocol v0 envelope",
+  "type": "object",
+  "required": ["message_id", "message_type", "protocol_version", "timestamp", "source", "payload"],
+  "properties": {
+    "message_id": {"type": "string"},
+    "message_type": {"type": "string"},
+    "protocol_version": {"const": "lnp/v0"},
+    "timestamp": {"type": "number"},
+    "source": {"type": "string"},
+    "target": {"type": "string"},
+    "life_id": {"type": "string"},
+    "body_id": {"type": "string"},
+    "sequence": {"type": "integer", "minimum": 0},
+    "trace_id": {"type": "string"},
+    "payload": {"type": "object"},
+    "provenance": {"type": "object"}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LAAP Action IR",
+  "type": "object",
+  "required": ["action_id","life_id","capability","arguments","risk"],
+  "properties": {
+    "action_id": {"type":"string"},
+    "life_id": {"type":"string"},
+    "capability": {"type":"string"},
+    "arguments": {"type":"object"},
+    "goal_id": {"type":["string","null"]},
+    "body_id": {"type":["string","null"]},
+    "risk": {"enum":["low","medium","high","critical"]},
+    "expected_effect": {"type":"object"},
+    "created_at": {"type":"number"},
+    "deadline": {"type":"number"}
+  },
+  "additionalProperties": false
+}

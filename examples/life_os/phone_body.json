@@ -1,0 +1,6 @@
+{
+  "body_id":"phone-1","name":"Android Reference Body","body_class":"mobile","protocol_version":"lnp/v0",
+  "capabilities":["display.write","audio.tts","camera.observe","location.read"],
+  "sensors":["camera","microphone","imu","gps"],"actuators":["display","speaker","haptic"],
+  "compute":{"cpu":true,"npu":true,"local_model":true}
+}

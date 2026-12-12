@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LAAP Delegated Capability",
+  "type": "object",
+  "required": ["token_id","life_id","body_id","capability","issued_at","expires_at","nonce","signature"],
+  "properties": {
+    "token_id": {"type":"string"},
+    "life_id": {"type":"string"},
+    "body_id": {"type":"string"},
+    "capability": {"type":"string"},
+    "issued_at": {"type":"number"},
+    "expires_at": {"type":"number"},
+    "nonce": {"type":"string"},
+    "signature": {"type":"string"},
+    "scopes": {"type":"object"}
+  },
+  "additionalProperties": false
+}
