@@ -2,7 +2,7 @@
 import {useEffect,useMemo,useState} from "react";
 type Dashboard={entities:{total:number;by_type:Record<string,number>;by_status:Record<string,number>};edges:number;memory_items:number};
 type Hit={entity_id:string;name:string;entity_type:string;status:string;score:number;reason:string};
-type AppCandidate={id:string;target:string;change:string;metric:string;stage:string;expectedGain:number};
+type AppCandidate={application_id:string;target_system:string;algorithmic_change:string;measurable_metric:string;stage:string;expected_gain:number};
 const fallback:Dashboard={entities:{total:1248,by_type:{THEOREM:382,OBJECT:214,STRUCTURE:176,PROBLEM:91},by_status:{VERIFIED:612,OPEN:304,PROPOSED:227,DISPROVED:105}},edges:3842,memory_items:486};
 const modules=[["UNIVERSE","Mathematical Universe","Explore canonical objects, structures and relations."],["FRONTIER","Research Frontier","Track open problems, conjectures and research gaps."],["RESEARCH","Research Lab","Observe active research trajectories and evidence."],["PROOF","Lean Proof Studio","Inspect formal declarations and verification state."],["MEMORY","Research Memory","Replay hypotheses, failures, insights and proof attempts."]];
 const stages=["discovery","mechanism","algorithm","benchmark","prototype","deployment"];
@@ -12,7 +12,7 @@ export default function Home(){
  async function search(e:React.FormEvent){e.preventDefault();if(!q.trim())return;const r=await fetch("/api/v1/search?q="+encodeURIComponent(q)+"&limit=8");if(r.ok)setHits((await r.json()).hits||[]);}
  const bars=useMemo(()=>Object.entries(data.entities.by_type).slice(0,6),[data]);
  return <main className="shell">
-  <header className="topbar"><div><strong>LAAP</strong><span>Mathematical Research OS · V2.7</span></div><div className="status"><i/> RSI research loop ready</div></header>
+  <header className="topbar"><div><strong>LAAP</strong><span>Mathematical Research OS · V2.8</span></div><div className="status"><i/> RSI research loop ready</div></header>
   <section className="hero"><p className="eyebrow">RESEARCH OPERATING SYSTEM</p><h1>From mathematical discovery<br/>to technological capability.</h1><p className="lead">A unified system for discovery, formal verification, research trajectories, mathematical memory and the translation of proofs into falsifiable engineering experiments.</p>
    <form className="search" onSubmit={search}><span>⌕</span><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search the mathematical universe…" aria-label="Search mathematics"/><button>Search</button></form>
    {hits.length>0&&<div className="results">{hits.map(h=><button key={h.entity_id} onClick={()=>setSelected(h)}><b>{h.name}</b><span>{h.entity_type} · {h.status} · {h.score.toFixed(2)}</span></button>)}</div>}
@@ -21,7 +21,7 @@ export default function Home(){
   <section className="grid">{modules.map(([label,title,desc])=><article key={label} className="card"><div className="tag">{label}</div><h2>{title}</h2><p>{desc}</p><button onClick={()=>setQ(title.replace("Mathematical ",""))}>Explore →</button></article>)}</section>
   <section className="panel translation"><div className="sectionHead"><div><p className="eyebrow">MATH → TECHNOLOGY</p><h2>Application Translation Engine</h2><p>A proof is not a product. We extract a mechanism, define an algorithmic hypothesis, benchmark it, then gate prototype and deployment with evidence.</p></div><span className="pill">{apps.length} candidates</span></div>
    <div className="pipeline">{stages.map((s,i)=><div key={s} className="stage"><b>{String(i+1).padStart(2,"0")}</b><span>{s}</span>{i<stages.length-1&&<i>→</i>}</div>)}</div>
-   <div className="applicationGrid">{apps.map(a=><article className="appCard" key={a.id}><div className="tag">{a.stage.toUpperCase()}</div><h3>{a.target}</h3><p>{a.change}</p><small>Metric: {a.metric} · Expected delta: +{Math.round(a.expectedGain*100)}%</small></article>)}</div>
+   <div className="applicationGrid">{apps.map(a=><article className="appCard" key={a.application_id}><div className="tag">{a.stage.toUpperCase()}</div><h3>{a.target_system}</h3><p>{a.algorithmic_change}</p><small>Metric: {a.measurable_metric} · Expected delta: +{Math.round(a.expected_gain*100)}%</small></article>)}</div>
   </section>
   <section className="universe"><div className="sectionHead"><div><p className="eyebrow">LIVE OBSERVABILITY</p><h2>Mathematical Universe</h2><p>Canonical entities · relations · verification state</p></div><span className="pill">{data.entities.total.toLocaleString()} entities</span></div>
    <div className="viz"><div className="orbit o1"/><div className="orbit o2"/><div className="core">RESEARCH<br/>GRAPH</div>{["Number Theory","Algebra","Analysis","Topology","Geometry","Logic"].map((n,i)=><div key={n} className={"node p"+i} onClick={()=>setQ(n)}>{n}</div>)}</div>

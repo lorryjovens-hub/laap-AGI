@@ -5,6 +5,7 @@ from ..research_execution import ResearchExecutionService
 from ..research_swarm_v24 import ResearchSwarm, SwarmTaskPlanner, SwarmTaskState
 from ..arena import GlobalResearchArena, ResearchParticipant, ParticipantKind, ResearchProblem, ProblemStatus, Contribution, ContributionKind, LiveResearchFeed, LiveEvent, SponsorshipLedger, Sponsorship, SponsorshipStatus, AwardRegistry, Award
 from ..arena.leaderboard import Leaderboard
+from ..technology import TechnologyLab, TechnologyStage
 
 def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None, arena: GlobalResearchArena | None = None, live: LiveResearchFeed | None = None, sponsorships: SponsorshipLedger | None = None, awards: AwardRegistry | None = None):
     try:
@@ -12,7 +13,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         from fastapi.middleware.cors import CORSMiddleware
     except ImportError as exc:
         raise RuntimeError("Install the web extra to run the production API") from exc
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.7.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="2.8.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -31,6 +32,38 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         engine.propose("app:proof-router","insight:formal-proof-search","AI proof router","Rank proof-search branches using verified structural heuristics","verified proof rate",0.20)
         engine.propose("app:complexity-scheduler","insight:complexity-structure","research scheduler","Route experiments using complexity-aware budgets","verified result / compute",0.12)
         return {"insights":insight_catalog(engine),"applications":application_catalog(engine),"stages":["discovery","mechanism","algorithm","benchmark","prototype","deployment"]}
+    @app.get("/api/v1/technology/catalog")
+    async def technology_catalog():
+        from .application_translation import seed_application_engine
+        lab = TechnologyLab()
+        mechanisms = []
+        hypotheses = []
+        engine = seed_application_engine()
+        for insight in engine.insights.values():
+            mechanism = lab.mechanism_from_insight(insight)
+            mechanisms.append(mechanism.__dict__)
+            target = "AI proof router" if "proof" in insight.insight_id else "research scheduler"
+            metric = "verified proof rate" if "proof" in insight.insight_id else "verified result / compute"
+            hypothesis = lab.propose_algorithm(
+                mechanism.mechanism_id, target, "baseline-v1", metric,
+                0.20 if "proof" in insight.insight_id else 0.12, 0.20
+            )
+            hypotheses.append(hypothesis.__dict__)
+        return {
+            "stages": [s.value for s in TechnologyStage],
+            "mechanisms": mechanisms,
+            "hypotheses": hypotheses,
+            "cycles": [],
+        }
+
+    @app.get("/api/v1/technology/capability")
+    async def technology_capability():
+        return {
+            "status": "awaiting_benchmarks",
+            "measured_deltas": [],
+            "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
+        }
+
     @app.get("/api/v1/rsi/status")
     async def rsi_status():
         return {"status":"ready","loop":["problem","hypothesis","experiment","verification","evidence","improvement","capability_delta","next_cycle"],"gates":{"evidence_required":True,"max_risk":0.35,"weights_mutation":False,"production_mutation":False}}
