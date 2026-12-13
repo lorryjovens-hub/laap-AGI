@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from .theorem_graph import FormalTheoremGraph
 
-_TOKEN = re.compile(r"[A-Za-z0-9_.'\\]+")
+_TOKEN = re.compile(r"[A-Za-z0-9_]+")
 
 @dataclass(frozen=True)
 class TheoremSearchHit:
