@@ -6,14 +6,18 @@ from ..research_swarm_v24 import ResearchSwarm, SwarmTaskPlanner, SwarmTaskState
 from ..arena import GlobalResearchArena, ResearchParticipant, ParticipantKind, ResearchProblem, ProblemStatus, Contribution, ContributionKind, LiveResearchFeed, LiveEvent, SponsorshipLedger, Sponsorship, SponsorshipStatus, AwardRegistry, Award
 from ..arena.leaderboard import Leaderboard
 from ..technology import TechnologyLab, TechnologyStage
+from ..research import AutonomousResearchEngine
+from ..research.persistence import ResearchStore
 
-def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None, arena: GlobalResearchArena | None = None, live: LiveResearchFeed | None = None, sponsorships: SponsorshipLedger | None = None, awards: AwardRegistry | None = None):
+def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None, arena: GlobalResearchArena | None = None, live: LiveResearchFeed | None = None, sponsorships: SponsorshipLedger | None = None, awards: AwardRegistry | None = None, autonomous: AutonomousResearchEngine | None = None, research_store: ResearchStore | None = None):
     try:
         from fastapi import FastAPI, HTTPException, Query
         from fastapi.middleware.cors import CORSMiddleware
     except ImportError as exc:
         raise RuntimeError("Install the web extra to run the production API") from exc
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.8.0",docs_url="/docs",redoc_url="/redoc")
+    autonomous = autonomous or AutonomousResearchEngine()
+    research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
+    app=FastAPI(title="LAAP Mathematical Research OS",version="2.10.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -67,6 +71,25 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
     @app.get("/api/v1/rsi/status")
     async def rsi_status():
         return {"status":"ready","loop":["problem","hypothesis","experiment","verification","evidence","improvement","capability_delta","next_cycle"],"gates":{"evidence_required":True,"max_risk":0.35,"weights_mutation":False,"production_mutation":False}}
+    @app.get("/api/v1/research/autonomous/status")
+    async def autonomous_status():
+        return {"version":"2.10","engine":"ready","database":research_store.stats(),"gates":{"network":False,"production_mutation":False,"evidence_required":True}}
+
+    @app.get("/api/v1/research/autonomous/runs")
+    async def autonomous_runs(limit:int=Query(50,ge=1,le=200)):
+        return {"runs":research_store.list_runs(limit)}
+
+    @app.post("/api/v1/research/autonomous/plans")
+    async def autonomous_plan(problem_id:str,hypothesis_id:str,benchmark_id:str,metric:str,objective:str,seeds:str="11,23,47,89,131",budget_seconds:int=300,budget_tokens:int=32000):
+        try:
+            seed_values=tuple(int(x) for x in seeds.split(",") if x.strip())
+            plan=autonomous.agent.propose(problem_id,hypothesis_id,benchmark_id,metric,objective,seed_values)
+            plan=type(plan)(plan.experiment_id,plan.problem_id,plan.hypothesis_id,plan.benchmark_id,plan.metric,plan.seeds,budget_seconds,budget_tokens,plan.objective,plan.constraints)
+            research_store.save_plan(plan)
+            return plan.__dict__
+        except (ValueError,TypeError) as exc:
+            raise HTTPException(status_code=400,detail=str(exc)) from exc
+
     @app.get("/api/v1/entities/{entity_id}")
     async def entity(entity_id:str):
         value=service.entity(entity_id)
