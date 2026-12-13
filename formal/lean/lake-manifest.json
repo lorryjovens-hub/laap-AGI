@@ -15,7 +15,7 @@
       "configFile": "lakefile.lean"
     }
   ],
-  "name": "laap-formal",
+  "name": "LaapFormal",
   "lakeDir": ".lake",
   "fixedToolchain": true
 }
