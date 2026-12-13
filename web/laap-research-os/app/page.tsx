@@ -2,7 +2,8 @@
 import {useEffect,useMemo,useState} from "react";
 type Dashboard={entities:{total:number;by_type:Record<string,number>;by_status:Record<string,number>};edges:number;memory_items:number};
 type Hit={entity_id:string;name:string;entity_type:string;status:string;score:number;reason:string};
-type AppCandidate={application_id:string;target_system:string;algorithmic_change:string;measurable_metric:string;stage:string;expected_gain:number};\ntype ResearchState={version:string;engine:string;database:{total:number;accepted:number;rejected:number};gates:{network:boolean;production_mutation:boolean;evidence_required:boolean}};
+type AppCandidate={application_id:string;target_system:string;algorithmic_change:string;measurable_metric:string;stage:string;expected_gain:number};
+type ResearchState={version:string;engine:string;database:{total:number;accepted:number;rejected:number};gates:{network:boolean;production_mutation:boolean;evidence_required:boolean}};
 type RuntimeState={version:string;status:string;components:Record<string,string>;invariants:Record<string,boolean>};
 const fallback:Dashboard={entities:{total:1248,by_type:{THEOREM:382,OBJECT:214,STRUCTURE:176,PROBLEM:91},by_status:{VERIFIED:612,OPEN:304,PROPOSED:227,DISPROVED:105}},edges:3842,memory_items:486};
 const modules=[["UNIVERSE","Mathematical Universe","Explore canonical objects, structures and relations."],["FRONTIER","Research Frontier","Track open problems, conjectures and research gaps."],["RESEARCH","Research Lab","Observe active research trajectories and evidence."],["PROOF","Lean Proof Studio","Inspect formal declarations and verification state."],["MEMORY","Research Memory","Replay hypotheses, failures, insights and proof attempts."]];
@@ -13,7 +14,7 @@ export default function Home(){
  async function search(e:React.FormEvent){e.preventDefault();if(!q.trim())return;const r=await fetch("/api/v1/search?q="+encodeURIComponent(q)+"&limit=8");if(r.ok)setHits((await r.json()).hits||[]);}
  const bars=useMemo(()=>Object.entries(data.entities.by_type).slice(0,6),[data]);
  return <main className="shell">
-  <header className="topbar"><div><strong>LAAP</strong><span>Mathematical Research OS · V2.10</span></div><div className="status"><i/> RSI research loop ready</div></header>
+  <header className="topbar"><div><strong>LAAP</strong><span>Mathematical Research OS · V2.11</span></div><div className="status"><i/> RSI research loop ready</div></header>
   <section className="hero"><p className="eyebrow">RESEARCH OPERATING SYSTEM</p><h1>From mathematical discovery<br/>to technological capability.</h1><p className="lead">A unified system for discovery, formal verification, research trajectories, mathematical memory and the translation of proofs into falsifiable engineering experiments.</p>
    <form className="search" onSubmit={search}><span>⌕</span><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search the mathematical universe…" aria-label="Search mathematics"/><button>Search</button></form>
    {hits.length>0&&<div className="results">{hits.map(h=><button key={h.entity_id} onClick={()=>setSelected(h)}><b>{h.name}</b><span>{h.entity_type} · {h.status} · {h.score.toFixed(2)}</span></button>)}</div>}
@@ -27,7 +28,7 @@ export default function Home(){
   <section className="panel">
    <div className="sectionHead"><div><p className="eyebrow">V2.11 UNIFIED RUNTIME</p><h2>Research Infrastructure Health</h2><p>One control plane connects mathematical research, technology translation, experiments, evidence, memory and RSI.</p></div><span className="pill">{runtime?.status||"loading"}</span></div>
    <div className="metrics"><Metric label="Runtime" value={runtime?.version||"—"}/><Metric label="Components" value={Object.keys(runtime?.components||{}).length}/><Metric label="Audit log" value={runtime?.invariants.audit_log_enabled?"ON":"OFF"}/><Metric label="Production mutation" value={runtime?.invariants.production_mutation_disabled?"BLOCKED":"CHECK"}/></div>
-   <div className="applicationGrid">${Object.entries(runtime?.components||{}).map(([k,v])=><article className="appCard" key={k}><div className="tag">{String(v).toUpperCase()}</div><h3>{k}</h3><p>Unified runtime component</p></article>) || null}</div>
+   <div className="applicationGrid">{Object.entries(runtime?.components||{}).map(([k,v])=><article className="appCard" key={k}><div className="tag">{String(v).toUpperCase()}</div><h3>{k}</h3><p>Unified runtime component</p></article>)}</div>
   </section>
   <section className="panel">
    <div className="sectionHead"><div><p className="eyebrow">V2.10 AUTONOMOUS RESEARCH</p><h2>Experiment Control Plane</h2><p>Frontend → API → SQLite → isolated research workers → evidence → capability delta → RSI.</p></div><span className="pill">{research?.engine||"loading"}</span></div>
