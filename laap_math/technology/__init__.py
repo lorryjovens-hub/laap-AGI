@@ -1,6 +1,13 @@
-from .models import AlgorithmHypothesis,BenchmarkResult,BenchmarkSpec,CapabilityDelta,Mechanism,TechnologyCycle,TechnologyStage
-from .sandbox import AlgorithmSandbox,ExperimentArtifact,ExperimentSpec
-from .benchmark_runner import BenchmarkRun,BenchmarkRunner
-from .capability_memory import CapabilityMemory,CapabilitySnapshot
+"""MUG V2.9 technology and AI algorithm innovation lab."""
+from .models import AlgorithmHypothesis, BenchmarkResult, BenchmarkSpec, CapabilityDelta, Mechanism, TechnologyCycle, TechnologyStage
 from .engine import TechnologyLab
-__all__=["AlgorithmHypothesis","BenchmarkResult","BenchmarkSpec","CapabilityDelta","Mechanism","TechnologyCycle","TechnologyStage","AlgorithmSandbox","ExperimentArtifact","ExperimentSpec","BenchmarkRun","BenchmarkRunner","CapabilityMemory","CapabilitySnapshot","TechnologyLab"]
+from .sandbox import AlgorithmSandbox, ExperimentArtifact, SandboxPolicy
+from .benchmark_runner import BenchmarkRunner, BenchmarkRun
+from .capability_memory import CapabilityMemory, CapabilitySnapshot
+from .innovation_engine import AIAlgorithmInnovationLab
+
+__all__ = [
+"AlgorithmHypothesis","BenchmarkResult","BenchmarkSpec","CapabilityDelta","Mechanism","TechnologyCycle","TechnologyStage",
+"AlgorithmSandbox","ExperimentArtifact","SandboxPolicy","BenchmarkRunner","BenchmarkRun",
+"CapabilityMemory","CapabilitySnapshot","AIAlgorithmInnovationLab","TechnologyLab",
+]
