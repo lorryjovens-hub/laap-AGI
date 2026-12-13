@@ -10,6 +10,7 @@ from ..technology import TechnologyLab, TechnologyStage
 from ..research import AutonomousResearchEngine
 from ..research.persistence import ResearchStore
 from ..runtime.models import RuntimeStage
+from ..runtime.jobs import JobStatus
 
 def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None, arena: GlobalResearchArena | None = None, live: LiveResearchFeed | None = None, sponsorships: SponsorshipLedger | None = None, awards: AwardRegistry | None = None, autonomous: AutonomousResearchEngine | None = None, research_store: ResearchStore | None = None):
     try:
@@ -19,7 +20,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.11.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="2.12.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -28,7 +29,11 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         h = research_store.runtime_health()
         return {"status":h.status,"version":h.version,"components":h.components,"invariants":h.invariants,"mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/ready")
-    async def ready(): return {"status":"ready","intelligence":intelligence is not None,"discovery":discovery is not None,"swarm":swarm is not None}
+    async def ready():
+        h = research_store.runtime_health()
+        return {"status":"ready" if h.status=="ready" else "degraded","version":h.version,
+                "database":h.components.get("database"),"event_log":h.components.get("event_log"),
+                "intelligence":intelligence is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/api/v1/dashboard")
     async def dashboard():
         from .dashboard import dashboard_snapshot
@@ -72,6 +77,40 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
         }
 
+    @app.get("/api/v1/metrics")
+    async def metrics():
+        return research_store.metrics_snapshot()
+
+    @app.get("/api/v1/research/jobs")
+    async def research_jobs(limit:int=Query(50,ge=1,le=200)):
+        rows=research_store.db.execute("SELECT * FROM mug_research_jobs ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
+        return {"jobs":[dict(x) for x in rows]}
+
+    @app.post("/api/v1/research/jobs")
+    async def create_research_job(experiment_id:str,payload:str,idempotency_key:str,max_attempts:int=Query(3,ge=1,le=10)):
+        try:
+            data=json.loads(payload)
+            job=research_store.jobs.enqueue(experiment_id,data,idempotency_key,max_attempts)
+            research_store.metrics.metrics.jobs_enqueued += 1
+            research_store.emit("research.job.queued",RuntimeStage.EXPERIMENT,job.job_id,{"experiment_id":experiment_id,"idempotency_key":idempotency_key})
+            return job.__dict__
+        except (ValueError,json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=400,detail=str(exc)) from exc
+
+    @app.post("/api/v1/research/jobs/{job_id}/claim")
+    async def claim_research_job(job_id:str,worker_id:str,lease_seconds:int=Query(300,ge=1,le=3600)):
+        try:
+            job=research_store.jobs.get(job_id)
+            if job.status not in (JobStatus.QUEUED,JobStatus.RUNNING):
+                raise HTTPException(status_code=409,detail="job is not claimable")
+            claimed=research_store.jobs.claim(worker_id,lease_seconds)
+            if claimed is None or claimed.job_id!=job_id:
+                raise HTTPException(status_code=409,detail="job was claimed by another worker")
+            research_store.emit("research.job.claimed",RuntimeStage.EXPERIMENT,job_id,{"worker_id":worker_id})
+            return claimed.__dict__
+        except KeyError:
+            raise HTTPException(status_code=404,detail="research job not found")
+
     @app.get("/api/v1/runtime/status")
     async def runtime_status():
         h = research_store.runtime_health()
@@ -96,7 +135,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         return {"status":"ready","loop":["problem","hypothesis","experiment","verification","evidence","improvement","capability_delta","next_cycle"],"gates":{"evidence_required":True,"max_risk":0.35,"weights_mutation":False,"production_mutation":False}}
     @app.get("/api/v1/research/autonomous/status")
     async def autonomous_status():
-        return {"version":"2.10","engine":"ready","database":research_store.stats(),"gates":{"network":False,"production_mutation":False,"evidence_required":True}}
+        return {"version":"2.12","engine":"ready","database":research_store.stats(),"gates":{"network":False,"production_mutation":False,"evidence_required":True}}
 
     @app.get("/api/v1/research/autonomous/runs")
     async def autonomous_runs(limit:int=Query(50,ge=1,le=200)):
