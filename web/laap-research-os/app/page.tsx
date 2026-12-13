@@ -46,4 +46,4 @@ export default function Home(){
   {selected&&<button className="detail" onClick={()=>setSelected(null)}><b>{selected.name}</b><span>{selected.entity_type} · {selected.status}</span><small>{selected.reason}</small></button>}
  </main>
 }
-function Metric({label,value}:{label:string;value:number}){return <div className="metric"><span>{label}</span><strong>{value.toLocaleString()}</strong></div>}
+function Metric({label,value}:{label:string;value:number|string}){return <div className="metric"><span>{label}</span><strong>{typeof value==="number"?value.toLocaleString():value}</strong></div>}
