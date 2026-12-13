@@ -1,14 +1,6 @@
-"""MUG V2.8 — Mathematical Technology Lab.
-
-Turns verified mathematical insights into measurable algorithmic experiments.
-"""
-from .models import (
-    AlgorithmHypothesis, BenchmarkResult, BenchmarkSpec, CapabilityDelta,
-    Mechanism, TechnologyCycle, TechnologyStage,
-)
+from .models import AlgorithmHypothesis,BenchmarkResult,BenchmarkSpec,CapabilityDelta,Mechanism,TechnologyCycle,TechnologyStage
+from .sandbox import AlgorithmSandbox,ExperimentArtifact,ExperimentSpec
+from .benchmark_runner import BenchmarkRun,BenchmarkRunner
+from .capability_memory import CapabilityMemory,CapabilitySnapshot
 from .engine import TechnologyLab
-
-__all__ = [
-    "AlgorithmHypothesis","BenchmarkResult","BenchmarkSpec","CapabilityDelta",
-    "Mechanism","TechnologyCycle","TechnologyStage","TechnologyLab",
-]
+__all__=["AlgorithmHypothesis","BenchmarkResult","BenchmarkSpec","CapabilityDelta","Mechanism","TechnologyCycle","TechnologyStage","AlgorithmSandbox","ExperimentArtifact","ExperimentSpec","BenchmarkRun","BenchmarkRunner","CapabilityMemory","CapabilitySnapshot","TechnologyLab"]
