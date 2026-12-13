@@ -19,7 +19,7 @@ const legend = [
 export default function ControlCenter() {
   const webCounts = statusCounts(projectStatus.web);
   const backendCounts = statusCounts(projectStatus.backend);
-  const implemented = projectStatus.backend.length + projectStatus.web.filter((x) => x.status !== "PLANNED").length;
+  const implemented = projectStatus.backend.length + projectStatus.web.length;
 
   return (
     <main className="cc-shell">
