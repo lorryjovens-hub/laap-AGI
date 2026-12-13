@@ -103,7 +103,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             job=research_store.jobs.get(job_id)
             if job.status not in (JobStatus.QUEUED,JobStatus.RUNNING):
                 raise HTTPException(status_code=409,detail="job is not claimable")
-            claimed=research_store.jobs.claim(worker_id,lease_seconds)
+            claimed=research_store.jobs.claim(worker_id,lease_seconds,job_id)
             if claimed is None or claimed.job_id!=job_id:
                 raise HTTPException(status_code=409,detail="job was claimed by another worker")
             research_store.emit("research.job.claimed",RuntimeStage.EXPERIMENT,job_id,{"worker_id":worker_id})
