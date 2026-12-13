@@ -49,7 +49,9 @@ class ExperimentSpec:
                timeout_seconds: float = 60.0) -> "ExperimentSpec":
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
-        if not isinstance(kind, ExperimentKind):\n            kind = ExperimentKind(kind)\n        params = dict(parameters or {})
+        if not isinstance(kind, ExperimentKind):
+            kind = ExperimentKind(kind)
+        params = dict(parameters or {})
         ident = make_identity("experiment", "spec", {
             "objective_id": objective_id, "hypothesis_id": hypothesis_id,
             "kind": kind.value, "operation": operation, "parameters": params,
