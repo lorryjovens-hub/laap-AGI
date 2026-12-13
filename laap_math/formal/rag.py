@@ -30,7 +30,7 @@ class HybridFormalRetriever:
             lexical = 2.0 if q == r.name.casefold() else (1.0 if q in r.name.casefold() else 0.0)
             if q in r.statement.casefold(): lexical += 0.5
             vector = self.vector_provider.similarity(query, r.statement) if self.vector_provider else 0.0
-            hits.append(RetrievalCandidate(r.declaration_id, lexical, 0.0, vector))
+            if lexical > 0.0 or vector > 0.0:\n                hits.append(RetrievalCandidate(r.declaration_id, lexical, 0.0, vector))
         return sorted(hits, key=lambda x: (-x.score, x.declaration_id))[:limit]
 
     def neighborhood(self, declaration_id: str, depth: int = 1):
