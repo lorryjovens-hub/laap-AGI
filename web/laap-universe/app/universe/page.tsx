@@ -1,4 +1,5 @@
 "use client";
+import "./universe.css";
 import {useEffect,useState} from "react";
 import {Search,SlidersHorizontal,Layers3,Command} from "lucide-react";
 import UniverseGraph from "../../components/UniverseGraph";
