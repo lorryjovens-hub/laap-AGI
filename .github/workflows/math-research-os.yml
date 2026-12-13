@@ -36,13 +36,15 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: web/laap-research-os
+        working-directory: web/laap-universe
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "20"
       - name: Install
         run: npm install
+      - name: Typecheck
+        run: npx tsc --noEmit
       - name: Build
         run: npm run build
