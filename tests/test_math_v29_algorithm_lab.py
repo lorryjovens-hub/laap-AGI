@@ -7,7 +7,7 @@ def test_benchmark_runner_is_reproducible_contract():
     spec=BenchmarkSpec("b","h",{},{},"score",(0,1,2))
     run=BenchmarkRunner().run(spec,lambda s: 0.5,lambda s: 0.6+0.01*s,"evidence:test")
     result=BenchmarkRunner().to_result(run)
-    assert result.baseline_score == 0.5
+    assert abs(result.baseline_score - 0.5) < 1e-12
     assert round(result.candidate_score,5) == 0.61
     assert result.evidence_refs == ("evidence:test",)
 
