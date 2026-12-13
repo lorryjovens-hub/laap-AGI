@@ -66,7 +66,7 @@ class CandidateGenerator:
                 "duplication_penalty":m("duplication_penalty",0),"failure_penalty":m("failure_penalty",0)}
     @staticmethod
     def _total(s):
-        return .20*s["frontier_relevance"]+.15*s["novelty"]+.15*s["formalizability"]+.15*s["tractability"]+.15*s["information_gain"]+.10*s["evidence_density"]-.05*s["counterexample_risk"]-.03*s["duplication_penalty"]-.02*s["failure_penalty"]
+        return .20*s.get("frontier_relevance",.5)+.15*s.get("novelty",.5)+.15*s.get("formalizability",.5)+.15*s.get("tractability",.5)+.15*s.get("information_gain",.5)+.10*s.get("evidence_density",.5)-.05*s.get("counterexample_risk",.5)-.03*s.get("duplication_penalty",0)-.02*s.get("failure_penalty",0)
 
 class DiscoveryEngineV22:
     _transitions={CandidateState.PROPOSED:{CandidateState.TRIAGED,CandidateState.REJECTED},
