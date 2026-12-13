@@ -1,5 +1,6 @@
 from __future__ import annotations
 import os
+import json
 from .service import ResearchAPIService
 from ..research_execution import ResearchExecutionService
 from ..research_swarm_v24 import ResearchSwarm, SwarmTaskPlanner, SwarmTaskState
@@ -8,6 +9,7 @@ from ..arena.leaderboard import Leaderboard
 from ..technology import TechnologyLab, TechnologyStage
 from ..research import AutonomousResearchEngine
 from ..research.persistence import ResearchStore
+from ..runtime.models import RuntimeStage
 
 def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None, arena: GlobalResearchArena | None = None, live: LiveResearchFeed | None = None, sponsorships: SponsorshipLedger | None = None, awards: AwardRegistry | None = None, autonomous: AutonomousResearchEngine | None = None, research_store: ResearchStore | None = None):
     try:
@@ -17,12 +19,14 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.10.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="2.11.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
     @app.get("/health")
-    async def health(): return {"status":"ok","version":"2.7.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
+    async def health():
+        h = research_store.runtime_health()
+        return {"status":h.status,"version":h.version,"components":h.components,"invariants":h.invariants,"mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/ready")
     async def ready(): return {"status":"ready","intelligence":intelligence is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/api/v1/dashboard")
@@ -67,6 +71,25 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             "measured_deltas": [],
             "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
         }
+
+    @app.get("/api/v1/runtime/status")
+    async def runtime_status():
+        h = research_store.runtime_health()
+        return {"version":h.version,"status":h.status,"components":h.components,"invariants":h.invariants}
+
+    @app.get("/api/v1/runtime/traces/{trace_id}")
+    async def runtime_trace(trace_id:str, limit:int=Query(100,ge=1,le=1000)):
+        return {"trace_id":trace_id,"events":research_store.trace(trace_id,limit)}
+
+    @app.post("/api/v1/runtime/events")
+    async def runtime_event(event_type:str, stage:str, subject_id:str, payload:str, trace_id:str|None=None):
+        try:
+            stage_value=RuntimeStage(stage)
+            data=json.loads(payload)
+            event,digest=research_store.emit(event_type,stage_value,subject_id,data,trace_id)
+            return {"event":event.__dict__,"event_hash":digest}
+        except (ValueError,json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=400,detail=str(exc)) from exc
 
     @app.get("/api/v1/rsi/status")
     async def rsi_status():
