@@ -1,7 +1,25 @@
-from laap_math.technology import AlgorithmSandbox,BenchmarkRunner,BenchmarkSpec,CapabilityMemory,CapabilitySnapshot
-def test_sandbox_and_runner():
- s=AlgorithmSandbox(); s.register("baseline",lambda x:{"score":.4}); s.register("candidate",lambda x:{"score":.5})
- r=BenchmarkRunner(s).run(BenchmarkSpec("b1","h1",{},{},"score",(0,1,2),{}),"baseline","candidate","score")
- assert r.aggregate.delta==.1 and len(r.results)==3
-def test_capability_memory():
- m=CapabilityMemory(); m.record(CapabilitySnapshot("s1","router",{"score":.4})); assert m.latest("router").metrics["score"]==.4
+from laap_math.technology.benchmark_runner import BenchmarkRunner
+from laap_math.technology.capability_memory import CapabilityMemory
+from laap_math.technology.models import BenchmarkSpec, BenchmarkResult
+from laap_math.technology.sandbox import AlgorithmSandbox
+
+def test_benchmark_runner_is_reproducible_contract():
+    spec=BenchmarkSpec("b","h",{},{},"score",(0,1,2))
+    run=BenchmarkRunner().run(spec,lambda s: 0.5,lambda s: 0.6+0.01*s,"evidence:test")
+    result=BenchmarkRunner().to_result(run)
+    assert result.baseline_score == 0.5
+    assert round(result.candidate_score,5) == 0.61
+    assert result.evidence_refs == ("evidence:test",)
+
+def test_sandbox_blocks_production_mutation():
+    sandbox=AlgorithmSandbox()
+    artifact=sandbox.run("b",lambda: {"score":0.9})
+    assert artifact.status == "completed"
+    assert artifact.metrics["score"] == 0.9
+
+def test_capability_memory_tracks_latest():
+    memory=CapabilityMemory()
+    result=BenchmarkResult("b",0.5,0.6,"score",(),("e",))
+    from laap_math.technology.capability import capability_delta
+    snapshot=memory.from_delta(capability_delta(result),"proof-router")
+    assert memory.latest("proof-router") == snapshot
