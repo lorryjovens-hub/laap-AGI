@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import Link from "next/link";
 import { Activity, ArrowUpRight, Bot, CheckCircle2, CircleDashed, GitBranch, GitPullRequest, Layers3, ShieldCheck, TriangleAlert, Workflow } from "lucide-react";
 import { projectStatus, statusCounts, type StatusItem } from "../../lib/project-status";
@@ -89,7 +91,7 @@ export default function ControlCenter() {
   );
 }
 
-function Metric({icon, value, label}:{icon:React.ReactNode;value:string;label:string}) {
+function Metric({icon, value, label}:{icon:ReactNode;value:string;label:string}) {
   return <div className="glass cc-metric"><div>{icon}</div><strong>{value}</strong><span>{label}</span></div>;
 }
 
