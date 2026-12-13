@@ -13,6 +13,8 @@ RUN curl -fsSL "https://github.com/leanprover/lean4/releases/download/v4.36.0/le
     && ln -s /opt/lean-4.36.0-linux/bin/lake /usr/local/bin/lake
 COPY lakefile.toml lake-manifest.json lean-toolchain LaapFormal.lean ./
 RUN lean --version
+RUN git config --system --add safe.directory /workspace/.lake/packages/mathlib
+RUN lake update mathlib
 RUN lake exe cache get
 RUN lake env lean LaapFormal.lean
 
