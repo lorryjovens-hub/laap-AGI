@@ -1,0 +1,37 @@
+from __future__ import annotations
+import hashlib
+import json
+import sqlite3
+from .models import ResearchEvent
+
+class EventStore:
+    """Append-only research event log with hash-linked records."""
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("""CREATE TABLE IF NOT EXISTS mug_runtime_events (
+            event_id TEXT PRIMARY KEY,
+            event_type TEXT NOT NULL,
+            stage TEXT NOT NULL,
+            subject_id TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            occurred_at TEXT NOT NULL,
+            trace_id TEXT NOT NULL,
+            parent_event_id TEXT,
+            event_hash TEXT NOT NULL UNIQUE
+        )""")
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_trace ON mug_runtime_events(trace_id, occurred_at)")
+        self.db.commit()
+
+    def append(self, event: ResearchEvent) -> str:
+        previous = self.db.execute("SELECT event_hash FROM mug_runtime_events WHERE trace_id=? ORDER BY occurred_at DESC LIMIT 1", (event.trace_id,)).fetchone()
+        parent = event.parent_event_id or (previous["event_hash"] if previous else "GENESIS")
+        body = {"event_id": event.event_id, "type": event.event_type, "stage": event.stage.value, "subject": event.subject_id, "payload": event.payload, "occurred_at": event.occurred_at, "trace_id": event.trace_id, "parent": parent}
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+        self.db.execute("INSERT INTO mug_runtime_events VALUES (?,?,?,?,?,?,?,?,?)", (event.event_id, event.event_type, event.stage.value, event.subject_id, json.dumps(event.payload, sort_keys=True, default=str), event.occurred_at, event.trace_id, event.parent_event_id, digest))
+        self.db.commit()
+        return digest
+
+    def trace(self, trace_id: str, limit: int = 100):
+        rows = self.db.execute("SELECT * FROM mug_runtime_events WHERE trace_id=? ORDER BY occurred_at LIMIT ?", (trace_id, limit)).fetchall()
+        return [dict(r) for r in rows]
