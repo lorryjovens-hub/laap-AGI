@@ -32,6 +32,30 @@ class EventStore:
         self.db.commit()
         return digest
 
+    def verify_trace(self, trace_id: str) -> dict:
+        rows = self.db.execute(
+            "SELECT * FROM mug_runtime_events WHERE trace_id=? ORDER BY occurred_at, rowid",
+            (trace_id,),
+        ).fetchall()
+        previous = "GENESIS"
+        verified = True
+        failures = []
+        for row in rows:
+            body = {
+                "event_id": row["event_id"], "type": row["event_type"], "stage": row["stage"],
+                "subject": row["subject_id"], "payload": json.loads(row["payload_json"]),
+                "occurred_at": row["occurred_at"], "trace_id": row["trace_id"],
+                "parent": row["parent_hash"] or "GENESIS",
+            }
+            digest = hashlib.sha256(
+                json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()
+            ).hexdigest()
+            if digest != row["event_hash"] or (row["parent_hash"] or "GENESIS") != previous:
+                verified = False
+                failures.append(row["event_id"])
+            previous = row["event_hash"]
+        return {"trace_id": trace_id, "verified": verified, "events": len(rows), "failures": failures}
+
     def trace(self, trace_id: str, limit: int = 100):
         rows = self.db.execute("SELECT * FROM mug_runtime_events WHERE trace_id=? ORDER BY occurred_at LIMIT ?", (trace_id, limit)).fetchall()
         return [dict(r) for r in rows]
