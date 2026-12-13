@@ -1,15 +1,37 @@
+from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 from .models import CapabilityDelta
+
 @dataclass(frozen=True)
 class CapabilitySnapshot:
- snapshot_id:str; system_id:str; metrics:dict[str,float]; evidence_refs:tuple[str,...]=()
+    snapshot_id: str
+    system: str
+    metrics: dict[str, float]
+    source_cycle: str
+
 class CapabilityMemory:
- def __init__(self): self.snapshots=[]
- def record(self,snapshot): self.snapshots.append(snapshot); return snapshot
- def latest(self,system_id):
-  return next((s for s in reversed(self.snapshots) if s.system_id==system_id),None)
- def apply_delta(self,system_id,delta:CapabilityDelta,evidence_refs:Iterable[str]=()):
-  previous=self.latest(system_id); metrics=dict(previous.metrics) if previous else {}; metrics[delta.metric]=delta.candidate_score
-  refs=tuple(dict.fromkeys((previous.evidence_refs if previous else ())+tuple(evidence_refs)+delta.evidence_refs))
-  return self.record(CapabilitySnapshot(f"cap:{system_id}:{len(self.snapshots)+1}",system_id,metrics,refs))
+    def __init__(self):
+        self.snapshots: list[CapabilitySnapshot] = []
+
+    def record(self, snapshot: CapabilitySnapshot) -> CapabilitySnapshot:
+        self.snapshots.append(snapshot)
+        return snapshot
+
+    def latest(self, system: str) -> CapabilitySnapshot | None:
+        for snapshot in reversed(self.snapshots):
+            if snapshot.system == system:
+                return snapshot
+        return None
+
+    def history(self, system: str) -> tuple[CapabilitySnapshot, ...]:
+        return tuple(s for s in self.snapshots if s.system == system)
+
+    def from_delta(self, delta: CapabilityDelta, system: str) -> CapabilitySnapshot:
+        snapshot = CapabilitySnapshot(
+            snapshot_id=f"capability:{len(self.snapshots)+1}",
+            system=system,
+            metrics={delta.metric: delta.candidate_score},
+            source_cycle=delta.benchmark_id,
+        )
+        return self.record(snapshot)
