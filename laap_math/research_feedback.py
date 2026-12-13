@@ -55,7 +55,8 @@ class ResearchFeedbackService:
     def record_failure(self, job: ResearchJob, *, kind: FailureKind, message: str,
                        evidence_ids: tuple[str,...]=(), recoverable: bool=True) -> ResearchResult:
         failure=FailureRecord.create(kind,job.objective_id,message,run_id=job.job_id,
-                                     evidence_ids=evidence_ids,recoverable=recoverable)
+                                     evidence_ids=evidence_ids,recoverable=recoverable,
+                                     metadata={"candidate_id":job.candidate_id,"job_id":job.job_id})
         failure=self.failure_graph.add(failure)
         if self.events:
             self.events.emit(EventType.FAILURE_RECORDED,job.job_id,
