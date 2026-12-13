@@ -12,18 +12,28 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         from fastapi.middleware.cors import CORSMiddleware
     except ImportError as exc:
         raise RuntimeError("Install the web extra to run the production API") from exc
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.6.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="2.7.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
     @app.get("/health")
-    async def health(): return {"status":"ok","version":"2.6.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
+    async def health(): return {"status":"ok","version":"2.7.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/ready")
     async def ready(): return {"status":"ready","intelligence":intelligence is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/api/v1/dashboard")
     async def dashboard():
         from .dashboard import dashboard_snapshot
         return dashboard_snapshot(service.graph,getattr(service,"memory",None))
+    @app.get("/api/v1/applications")
+    async def applications():
+        from .application_translation import seed_application_engine, application_catalog, insight_catalog
+        engine=seed_application_engine()
+        engine.propose("app:proof-router","insight:formal-proof-search","AI proof router","Rank proof-search branches using verified structural heuristics","verified proof rate",0.20)
+        engine.propose("app:complexity-scheduler","insight:complexity-structure","research scheduler","Route experiments using complexity-aware budgets","verified result / compute",0.12)
+        return {"insights":insight_catalog(engine),"applications":application_catalog(engine),"stages":["discovery","mechanism","algorithm","benchmark","prototype","deployment"]}
+    @app.get("/api/v1/rsi/status")
+    async def rsi_status():
+        return {"status":"ready","loop":["problem","hypothesis","experiment","verification","evidence","improvement","capability_delta","next_cycle"],"gates":{"evidence_required":True,"max_risk":0.35,"weights_mutation":False,"production_mutation":False}}
     @app.get("/api/v1/entities/{entity_id}")
     async def entity(entity_id:str):
         value=service.entity(entity_id)
