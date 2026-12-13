@@ -14,13 +14,14 @@ export const projectStatus = {
   asOf: "2026-12-13",
   main: {
     sha: "226e303b3332ddcb138d532979e137466839f2f2",
-    baseline: "Web Mathematical Universe v0.3",
+    baseline: "Web Mathematical Universe v0.4 + Engineering Control Center",
   },
   web: [
     { id: "web-v01", label: "Spatial frontend", version: "V0.1", status: "MERGED", detail: "Next.js + R3F spatial universe shell", branch: "feat/math-universe-web-v1", pr: "#53" },
     { id: "web-v02", label: "MUG integration", version: "V0.2", status: "MERGED", detail: "Typed API adapter, MUG tiles, node inspector and evidence state", branch: "feat/math-universe-web-v02", pr: "#54" },
     { id: "web-v03", label: "Spatial Research OS", version: "V0.3", status: "MERGED", detail: "2D/3D graph, navigator, filters and live research stream", branch: "feat/math-universe-web-v03-complete", pr: "#55" },
-    { id: "web-v04", label: "Research OS hardening", version: "V0.4", status: "OPEN_PR", detail: "Command palette, loading/error states, search normalization and graph LOD", branch: "feat/math-universe-web-v04-research-os", pr: "#56" },
+    { id: "web-v04", label: "Research OS hardening", version: "V0.4", status: "MERGED", detail: "Command palette, loading/error states, search normalization and graph LOD", branch: "feat/math-universe-web-v04-research-os", pr: "#56" },
+    { id: "integration-v36", label: "Unified V3.6 integration candidate", version: "V3.6", status: "OPEN_PR", detail: "Synchronized frontend/backend promotion candidate; not yet merged into main", branch: "feat/math-mainline-v36-integration", pr: "#60" },
   ] satisfies StatusItem[],
   backend: [
     { id: "math-v27", label: "Research OS kernel", version: "V2.7", status: "IMPLEMENTED_BRANCH", detail: "Canonical identity, evidence kernel and event/outbox kernel", branch: "feat/math-v27-research-os-kernel" },
@@ -35,7 +36,7 @@ export const projectStatus = {
     { id: "math-v36", label: "Autonomous Proof Execution", version: "V3.6", status: "IMPLEMENTED_BRANCH", detail: "Autonomous proof execution loop; currently stacked off mainline", branch: "feat/math-v36-autonomous-proof-execution", pr: "#52" },
   ] satisfies StatusItem[],
   gaps: [
-    "Merge and harden the V0.4 web line after actual build/typecheck.",
+    "Run and pass the combined frontend/backend/Lean CI gate for the V3.6 integration candidate.",
     "Reconcile the V2.7–V3.6 math backend branch chain with current main.",
     "Expose backend health, readiness, queue, Lean and MUG telemetry to the UI.",
     "Add CI gates for frontend typecheck/build and backend unit/integration tests.",
