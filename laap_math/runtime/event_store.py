@@ -20,7 +20,7 @@ class EventStore:
             parent_event_id TEXT,
             event_hash TEXT NOT NULL UNIQUE
         )""")
-        self.db.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_trace ON mug_runtime_events(trace_id, occurred_at)")
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(mug_runtime_events)").fetchall()}\n        if "parent_hash" not in columns:\n            self.db.execute("ALTER TABLE mug_runtime_events ADD COLUMN parent_hash TEXT")\n        self.db.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_trace ON mug_runtime_events(trace_id, occurred_at)")
         self.db.commit()
 
     def append(self, event: ResearchEvent) -> str:
@@ -28,7 +28,7 @@ class EventStore:
         parent = event.parent_event_id or (previous["event_hash"] if previous else "GENESIS")
         body = {"event_id": event.event_id, "type": event.event_type, "stage": event.stage.value, "subject": event.subject_id, "payload": event.payload, "occurred_at": event.occurred_at, "trace_id": event.trace_id, "parent": parent}
         digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
-        self.db.execute("INSERT INTO mug_runtime_events VALUES (?,?,?,?,?,?,?,?,?)", (event.event_id, event.event_type, event.stage.value, event.subject_id, json.dumps(event.payload, sort_keys=True, default=str), event.occurred_at, event.trace_id, event.parent_event_id, digest))
+        self.db.execute("INSERT INTO mug_runtime_events(event_id,event_type,stage,subject_id,payload_json,occurred_at,trace_id,parent_event_id,parent_hash,event_hash) VALUES (?,?,?,?,?,?,?,?,?,?)", (event.event_id, event.event_type, event.stage.value, event.subject_id, json.dumps(event.payload, sort_keys=True, default=str), event.occurred_at, event.trace_id, event.parent_event_id, parent if parent != "GENESIS" else None, digest))
         self.db.commit()
         return digest
 
