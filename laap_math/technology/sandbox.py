@@ -1,6 +1,7 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 from time import time
+from math import isfinite
 from typing import Any, Callable
 
 @dataclass(frozen=True)
@@ -39,6 +40,8 @@ class AlgorithmSandbox:
             raise TimeoutError("sandbox runtime budget exceeded")
         if not all(isinstance(v, (int, float)) for v in metrics.values()):
             raise TypeError("sandbox metrics must be numeric")
+        if not all(isfinite(float(v)) for v in metrics.values()):
+            raise ValueError("sandbox metrics must be finite")
         return ExperimentArtifact(
             artifact_id=f"artifact:{benchmark_id}",
             benchmark_id=benchmark_id,
