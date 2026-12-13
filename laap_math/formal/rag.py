@@ -39,8 +39,8 @@ class HybridFormalRetriever:
         for _ in range(depth):
             nxt = set()
             for current in frontier:
-                nxt.update(self.graph.dependencies(current))
-                nxt.update(self.graph.dependents(current))
+                nxt.update(n.declaration.declaration_id for n in self.graph.dependencies(current))
+                nxt.update(n.declaration.declaration_id for n in self.graph.dependents(current))
             nxt -= result
             result.update(nxt); frontier = nxt
             if not frontier: break
