@@ -48,3 +48,10 @@ jobs:
         run: npx tsc --noEmit
       - name: Build
         run: npm run build
+
+  integration-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Mathematical Universe Compose topology
+        run: docker compose -f docker-compose.math-universe.yml config
