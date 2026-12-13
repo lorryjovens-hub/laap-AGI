@@ -1,11 +1,13 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import Link from "next/link";
 import { Activity, ArrowUpRight, Bot, CheckCircle2, CircleDashed, GitBranch, GitPullRequest, Layers3, ShieldCheck, TriangleAlert, Workflow } from "lucide-react";
 import { projectStatus, statusCounts, type StatusItem } from "../../lib/project-status";
 import "./control-center.css";
+import { laapApi, type SystemStatus } from "../../lib/api";
 
 const legend = [
   ["MERGED", "mainline", "Verified as merged into main."],
@@ -17,6 +19,8 @@ const legend = [
 ] as const;
 
 export default function ControlCenter() {
+  const [system, setSystem] = useState<SystemStatus | null>(null);
+  useEffect(() => { let live = true; laapApi.systemStatus().then((value) => { if (live) setSystem(value); }).catch(() => undefined); return () => { live = false; }; }, []);
   const webCounts = statusCounts(projectStatus.web);
   const backendCounts = statusCounts(projectStatus.backend);
   const implemented = projectStatus.backend.length + projectStatus.web.length;
@@ -29,8 +33,8 @@ export default function ControlCenter() {
           <span><strong>LAAP</strong><small>RESEARCH CONTROL CENTER</small></span>
         </Link>
         <div className="cc-topmeta">
-          <span className="cc-live"><i /> STATUS SNAPSHOT</span>
-          <span>{projectStatus.asOf}</span>
+          <span className="cc-live"><i /> {system?.status === "ok" ? "API ONLINE" : "STATUS SNAPSHOT"}</span>
+          <span>{projectStatus.asOf} · API {system?.api_version ?? "—"}</span>
           <Link href="/universe">Open Universe →</Link>
         </div>
       </header>
