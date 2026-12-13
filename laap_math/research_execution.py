@@ -89,7 +89,7 @@ class AutonomousResearchExecutionPlane:
     def __init__(self,*,queue:ResearchQueue,jobs:dict[str,SchedulerJob],
                  executor:Callable[[SchedulerJob],Awaitable[ExecutionOutput]],
                  feedback:ResearchFeedbackService|None=None,worker_id:str="autonomous-research"):
-        self.queue=queue; self.jobs=jobs; self.executor=executor
+        self.queue=queue; self.jobs=jobs; self.executor=executor; self.worker_id=worker_id
         self.feedback=feedback or ResearchFeedbackService()
     async def run_once(self,worker_id:str|None=None):
         item=self.queue.claim(worker_id or self.worker_id if hasattr(self,"worker_id") else "autonomous-research")
