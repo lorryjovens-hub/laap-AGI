@@ -30,7 +30,7 @@ jobs:
         run: docker build --pull -t laap-lean-verifier:ci .
       - name: Run kernel smoke theorem
         working-directory: formal/lean
-        run: docker run --rm --network=none laap-lean-verifier:ci lean LaapFormal.lean
+        run: docker run --rm --network=none laap-lean-verifier:ci lake env lean LaapFormal.lean
 
   web:
     runs-on: ubuntu-latest
