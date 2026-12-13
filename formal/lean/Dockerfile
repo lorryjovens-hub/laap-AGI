@@ -11,9 +11,8 @@ RUN curl -fsSL "https://github.com/leanprover/lean4/releases/download/v4.36.0/le
     && rm /tmp/lean.tar.zst \
     && ln -s /opt/lean-4.36.0-linux/bin/lean /usr/local/bin/lean \
     && ln -s /opt/lean-4.36.0-linux/bin/lake /usr/local/bin/lake
-COPY lakefile.toml LaapFormal.lean ./
+COPY lakefile.toml lake-manifest.json LaapFormal.lean ./
 RUN lean --version
-RUN lake update
 RUN lake env lean LaapFormal.lean
 
 USER 1000:1000
