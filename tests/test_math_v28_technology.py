@@ -32,7 +32,7 @@ def test_translation_to_capability_delta():
     cycle = lab.record_result(result)
     assert cycle.stage == TechnologyStage.BENCHMARK
     assert cycle.capability_delta is not None
-    assert cycle.capability_delta.absolute_delta == 0.10
+    assert abs(cycle.capability_delta.absolute_delta - 0.10) < 1e-12
     assert cycle.capability_delta.relative_delta == 0.25
 
 
