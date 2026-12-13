@@ -5,7 +5,7 @@
   "mathlib_revision": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
   "lean_source_sha256": "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb",
   "production_image_digest": "",
-  "lake_manifest_sha256": "bc4378fed8ce7ddfa8ea3f9edc625b4fccf560abdb767d776167867bb6b637dd",
+  "lake_manifest_sha256": "f3fc8cce301460937aed0bb99783053c88845d23d21ba141e8666c782044a165",
   "environment_hash": "",
   "toolchain_sha256": "582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a"
 }
