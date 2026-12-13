@@ -1,0 +1,27 @@
+from __future__ import annotations
+import json,sqlite3
+from pathlib import Path
+from .models import ExperimentPlan,ResearchRun
+
+class ResearchStore:
+    """Durable SQLite repository for the V2.10 control plane."""
+    def __init__(self,path="data/mug_research.db"):
+        self.path=path
+        if path!=":memory:": Path(path).parent.mkdir(parents=True,exist_ok=True)
+        self.db=sqlite3.connect(path,check_same_thread=False)
+        self.db.row_factory=sqlite3.Row
+        self.initialize()
+    def initialize(self):
+        schema=Path(__file__).with_name("schema_v210.sql").read_text()
+        self.db.executescript(schema); self.db.commit()
+    def save_plan(self,p:ExperimentPlan):
+        self.db.execute("INSERT OR REPLACE INTO mug_research_plans VALUES (?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",(p.experiment_id,p.problem_id,p.hypothesis_id,p.benchmark_id,p.metric,json.dumps(p.seeds),p.budget_seconds,p.budget_tokens,p.objective,json.dumps(p.constraints)))
+        self.db.commit(); return p
+    def save_run(self,r:ResearchRun):
+        self.db.execute("INSERT OR REPLACE INTO mug_research_runs VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",(r.run_id,r.problem_id,r.plan_id,r.status,r.evidence_id,json.dumps(r.capability_delta),r.next_hypothesis,json.dumps(r.metadata)))
+        self.db.commit(); return r
+    def list_runs(self,limit=50):
+        return [dict(x) for x in self.db.execute("SELECT * FROM mug_research_runs ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()]
+    def stats(self):
+        row=self.db.execute("SELECT COUNT(*) total, SUM(status='accepted') accepted, SUM(status='rejected') rejected FROM mug_research_runs").fetchone()
+        return dict(row)
