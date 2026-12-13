@@ -1,44 +1,48 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
+from time import time
 from typing import Any, Callable
-from uuid import uuid4
-
-@dataclass(frozen=True)
-class ExperimentSpec:
-    experiment_id: str
-    benchmark_id: str
-    algorithm_id: str
-    parameters: dict[str, Any] = field(default_factory=dict)
-    seed: int = 0
-    budget: dict[str, float] = field(default_factory=dict)
 
 @dataclass(frozen=True)
 class ExperimentArtifact:
-    experiment_id: str
+    artifact_id: str
+    benchmark_id: str
     status: str
     metrics: dict[str, float]
-    artifact_refs: tuple[str, ...] = ()
-    error: str | None = None
+    evidence_refs: tuple[str, ...] = ()
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+@dataclass(frozen=True)
+class SandboxPolicy:
+    max_runtime_seconds: float = 300.0
+    max_memory_mb: int = 4096
+    network_enabled: bool = False
+    production_mutation: bool = False
 
 class AlgorithmSandbox:
-    """Deterministic, in-process contract for isolated algorithm experiments.
+    """Isolated execution contract for candidate algorithms.
 
-    Production deployment should execute handlers in a separately sandboxed worker.
+    The first implementation is executor-injected: production runners can
+    provide a container/worker executor without coupling the research layer
+    to Docker, Kubernetes, or a particular model provider.
     """
-    def __init__(self) -> None:
-        self._handlers: dict[str, Callable[[ExperimentSpec], dict[str, float]]] = {}
+    def __init__(self, policy: SandboxPolicy | None = None):
+        self.policy = policy or SandboxPolicy()
 
-    def register(self, algorithm_id: str, handler: Callable[[ExperimentSpec], dict[str, float]]) -> None:
-        self._handlers[algorithm_id] = handler
-
-    def run(self, spec: ExperimentSpec) -> ExperimentArtifact:
-        handler = self._handlers.get(spec.algorithm_id)
-        if handler is None:
-            return ExperimentArtifact(spec.experiment_id, "rejected", {}, error="algorithm handler not registered")
-        try:
-            metrics = handler(spec)
-            if not all(isinstance(v, (int, float)) for v in metrics.values()):
-                raise ValueError("metrics must be numeric")
-            return ExperimentArtifact(spec.experiment_id, "completed", {k: float(v) for k, v in metrics.items()})
-        except Exception as exc:
-            return ExperimentArtifact(spec.experiment_id, "failed", {}, error=str(exc))
+    def run(self, benchmark_id: str, executor: Callable[[], dict[str, float]]) -> ExperimentArtifact:
+        if self.policy.production_mutation:
+            raise PermissionError("production mutation is forbidden in research sandbox")
+        started = time()
+        metrics = executor()
+        elapsed = time() - started
+        if elapsed > self.policy.max_runtime_seconds:
+            raise TimeoutError("sandbox runtime budget exceeded")
+        if not all(isinstance(v, (int, float)) for v in metrics.values()):
+            raise TypeError("sandbox metrics must be numeric")
+        return ExperimentArtifact(
+            artifact_id=f"artifact:{benchmark_id}",
+            benchmark_id=benchmark_id,
+            status="completed",
+            metrics={k: float(v) for k, v in metrics.items()},
+            metadata={"runtime_seconds": elapsed, "network_enabled": self.policy.network_enabled},
+        )
