@@ -2,6 +2,7 @@ from __future__ import annotations
 import json,sqlite3
 from pathlib import Path
 from .models import ExperimentPlan,ResearchRun
+from ..runtime import EventStore, UnifiedResearchRuntime
 
 class ResearchStore:
     """Durable SQLite repository for the V2.10 control plane."""
@@ -11,6 +12,8 @@ class ResearchStore:
         self.db=sqlite3.connect(path,check_same_thread=False)
         self.db.row_factory=sqlite3.Row
         self.initialize()
+        self.events = EventStore(self.db)
+        self.runtime = UnifiedResearchRuntime(self.events)
     def initialize(self):
         schema=Path(__file__).with_name("schema_v210.sql").read_text()
         self.db.executescript(schema); self.db.commit()
@@ -22,6 +25,15 @@ class ResearchStore:
         self.db.commit(); return r
     def list_runs(self,limit=50):
         return [dict(x) for x in self.db.execute("SELECT * FROM mug_research_runs ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()]
+    def runtime_health(self):
+        return self.runtime.health()
+
+    def emit(self, event_type, stage, subject_id, payload, trace_id=None, parent_event_id=None):
+        return self.runtime.emit(event_type, stage, subject_id, payload, trace_id, parent_event_id)
+
+    def trace(self, trace_id, limit=100):
+        return self.events.trace(trace_id, limit)
+
     def stats(self):
         row=self.db.execute("SELECT COUNT(*) total, SUM(status='accepted') accepted, SUM(status='rejected') rejected FROM mug_research_runs").fetchone()
         return dict(row)
