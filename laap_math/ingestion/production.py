@@ -61,6 +61,8 @@ class ProductionIngestionRunner:
                                           "payload": dict(record.payload)})
             if cursor is not None and cursor.isdigit():
                 next_cursor = str(int(cursor) + fetched)
+            elif fetched:
+                next_cursor = str(fetched)
             status = "SUCCEEDED" if errors == 0 else "SUCCEEDED_WITH_ERRORS"
         except Exception as exc:
             errors += 1
