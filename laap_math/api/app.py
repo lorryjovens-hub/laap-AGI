@@ -12,14 +12,33 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         from fastapi.middleware.cors import CORSMiddleware
     except ImportError as exc:
         raise RuntimeError("Install the web extra to run the production API") from exc
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.6.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="3.6.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
     @app.get("/health")
-    async def health(): return {"status":"ok","version":"2.6.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
+    async def health(): return {"status":"ok","version":"3.6.0","mug":mug is not None,"world":world is not None,"discovery":discovery is not None,"swarm":swarm is not None}
     @app.get("/ready")
     async def ready(): return {"status":"ready","intelligence":intelligence is not None,"discovery":discovery is not None,"swarm":swarm is not None}
+    @app.get("/api/v1/system/status")
+    async def system_status():
+        return {
+            "service": "laap-mathematical-research-os",
+            "api_version": "3.6.0",
+            "status": "ok",
+            "components": {
+                "mug": mug is not None,
+                "research_execution": execution is not None,
+                "research_intelligence": intelligence is not None,
+                "discovery": discovery is not None,
+                "swarm": swarm is not None,
+                "arena": arena is not None,
+                "live_feed": live is not None,
+                "sponsorships": sponsorships is not None,
+                "awards": awards is not None,
+                "world": world is not None,
+            },
+        }
     @app.get("/api/v1/dashboard")
     async def dashboard():
         from .dashboard import dashboard_snapshot
