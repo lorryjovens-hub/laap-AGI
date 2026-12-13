@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Iterable
-from ..identity import make_identity
+from .identity import make_identity
 
 class FailureKind(StrEnum):
     PROOF_FAILURE="proof_failure"
