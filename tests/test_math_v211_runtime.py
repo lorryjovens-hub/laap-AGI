@@ -19,3 +19,5 @@ def test_event_log_is_hash_linked():
     assert len(events)==2
     assert events[0]["event_hash"]==d1
     assert events[1]["parent_event_id"] is None
+    assert events[1]["parent_hash"] == d1
+    assert store.verify_trace("trace:1")["verified"]
