@@ -120,6 +120,10 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
     async def runtime_trace(trace_id:str, limit:int=Query(100,ge=1,le=1000)):
         return {"trace_id":trace_id,"events":research_store.trace(trace_id,limit)}
 
+    @app.get("/api/v1/runtime/traces/{trace_id}/verify")
+    async def verify_runtime_trace(trace_id:str):
+        return research_store.events.verify_trace(trace_id)
+
     @app.post("/api/v1/runtime/events")
     async def runtime_event(event_type:str, stage:str, subject_id:str, payload:str, trace_id:str|None=None):
         try:
