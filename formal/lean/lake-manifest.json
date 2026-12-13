@@ -1,13 +1,21 @@
 {
-  "version": 7,
+  "version": "1.3.0",
+  "packagesDir": ".lake/packages",
   "packages": [
     {
+      "url": "https://github.com/leanprover-community/mathlib4.git",
+      "type": "git",
+      "subDir": null,
+      "scope": "",
+      "rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
       "name": "mathlib",
-      "source": {
-        "type": "git",
-        "url": "https://github.com/leanprover-community/mathlib4.git",
-        "rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
-      }
+      "manifestFile": "lake-manifest.json",
+      "inputRev": "v4.36.0",
+      "inherited": false,
+      "configFile": "lakefile.lean"
     }
-  ]
+  ],
+  "name": "laap-formal",
+  "lakeDir": ".lake",
+  "fixedToolchain": true
 }
