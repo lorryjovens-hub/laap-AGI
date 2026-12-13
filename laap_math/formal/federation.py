@@ -16,10 +16,10 @@ class FormalSourceKind(StrEnum):
 @dataclass(frozen=True)
 class FormalSource:
     source_id: str
-    name: str
     kind: FormalSourceKind
     repository: str
     revision: str
+    name: str = ""
     license: str | None = None
     modules: tuple[str, ...] = ()
     metadata: dict[str, str] = field(default_factory=dict)
