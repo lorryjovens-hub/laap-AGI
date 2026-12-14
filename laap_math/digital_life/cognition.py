@@ -26,12 +26,15 @@ class Goal:
     status:str="active"
 
 class AttentionSystem:
+    def __init__(self):
+        self.selected=[]
     def score(self,signal:SensorySignal,goal_relevance=.5,risk=.0,uncertainty=.5):
         score=.35*signal.salience+.25*signal.confidence+.20*goal_relevance+.10*risk+.10*uncertainty
         return max(0.,min(1.,score))
     def select(self,signals,goal_relevance=.5,limit=20):
         ranked=sorted(((self.score(s,goal_relevance),s) for s in signals),key=lambda x:x[0],reverse=True)
-        return [{"score":round(score,6),"signal":signal.__dict__} for score,signal in ranked[:limit]]
+        self.selected=[{"score":round(score,6),"signal":signal.__dict__} for score,signal in ranked[:limit]]
+        return list(self.selected)
 
 class ReflectionEngine:
     def reflect(self,events,world_snapshot,state):
