@@ -92,5 +92,16 @@ class ResearchStore:
             rows=self.db.execute("SELECT * FROM mug_research_provenance ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
         return [dict(x) for x in rows]
 
+    def create_research_action(self, node_id, action, payload=None, idempotency_key=None):
+        """Create an auditable research action and queue it for isolated execution."""
+        import uuid
+        payload = dict(payload or {})
+        payload.update({"node_id": node_id, "action": action})
+        key = idempotency_key or f"action:{node_id}:{action}:{uuid.uuid4().hex}"
+        job = self.jobs.enqueue(f"node:{node_id}:{action}", payload, key)
+        trace_id = payload.get("trace_id") or f"trace:{uuid.uuid4().hex}"
+        self.emit("research.action.requested", RuntimeStage.EXPERIMENT, node_id, {"action":action,"job_id":job.job_id}, trace_id)
+        return {"job_id":job.job_id,"trace_id":trace_id,"action":action,"node_id":node_id,"status":job.status.value}
+
     def metrics_snapshot(self):
         return self.metrics.snapshot()
