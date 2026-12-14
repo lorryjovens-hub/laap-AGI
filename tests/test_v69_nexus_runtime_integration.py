@@ -2,8 +2,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from laap.nexus_runtime import SQLiteTrajectoryStore, UnifiedNexusRuntime
+from laap.nexus_runtime import (
+    MultimodalObservationAdapter, ResearchTrajectoryAdapter,
+    SQLiteTrajectoryStore, UnifiedNexusRuntime,
+)
+from laap.multimodal_runtime.perception import (
+    FusedObservation, PerceptionFrame, PerceptionModality,
+)
 from laap.realtime_cognition import DecisionContext, ObservationEvent
+from laap.scientific_runtime.models import (
+    DiscoveryState, Observation, ResearchQuestion, ScientificCycle,
+)
 from laap.world_model import PersistentWorldModelRuntime
 
 
@@ -94,6 +103,65 @@ class TestNexusRuntimeIntegration(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.runtime.cycle(self.event(), self.context, now=9.0)
         self.assertEqual(self.world.model.snapshot.version, 0)
+
+    def test_multimodal_adapter_emits_semantic_event_without_frame_payload(self):
+        fused = FusedObservation(
+            observation_id="obs:fused:1",
+            frames=(
+                PerceptionFrame(
+                    modality=PerceptionModality.VISION,
+                    content={"raw_frame_bytes": "must-not-cross"},
+                    timestamp=10.0,
+                    source="camera:front",
+                    metadata={"artifact_ref": "artifact:frame:1"},
+                ),
+            ),
+            entities=({"id": "person:1", "label": "person"},),
+            relations=(),
+            uncertainty=0.1,
+            digest="fused-digest",
+        )
+        event = MultimodalObservationAdapter().to_event(
+            fused, source_id="body:phone:camera", sequence=1
+        )
+        self.assertEqual(event.event_id, "obs:fused:1")
+        self.assertEqual(event.modality, "multimodal")
+        self.assertEqual(event.entities["person:1"]["label"], "person")
+        self.assertEqual(event.artifact_refs, ("artifact:frame:1",))
+        self.assertFalse(hasattr(event, "frames"))
+        self.assertFalse(hasattr(event, "payload"))
+
+    def test_mug_research_cycle_is_appended_to_shared_trajectory(self):
+        cycle = ScientificCycle(
+            cycle_id="cycle:math:42",
+            life_id="life:research",
+            state=DiscoveryState.VERIFY,
+            observations=[
+                Observation(
+                    observation_id="mug:obs:1",
+                    modality="text",
+                    timestamp_ms=12_000,
+                    content_ref="artifact:problem:1",
+                    confidence=0.99,
+                )
+            ],
+            questions=[
+                ResearchQuestion(
+                    question_id="rq:42",
+                    statement="Investigate a test conjecture",
+                    domains=("number_theory",),
+                    source_observation_ids=("mug:obs:1",),
+                )
+            ],
+            events=[{"type": "evidence.accepted", "evidence_id": "evidence:42"}],
+        )
+        record = ResearchTrajectoryAdapter(self.trajectory).record_cycle(
+            cycle, trajectory_id="life:research/task:42", world_version=7
+        )
+        self.assertEqual(record.stage.value, "research")
+        self.assertEqual(record.world_version, 7)
+        self.assertEqual(record.payload["evidence_ids"], ["evidence:42"])
+        self.assertTrue(self.trajectory.verify_chain("life:research/task:42"))
 
     def test_invalid_prediction_horizon_is_rejected_before_world_mutation(self):
         with self.assertRaises(ValueError):
