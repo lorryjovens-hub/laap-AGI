@@ -47,6 +47,13 @@ class MultimodalObservationAdapter:
             entities[str(entity_id)] = attributes
 
         relations = tuple(dict(item) for item in observation.relations)
+        events = tuple(
+            dict(item)
+            for frame in observation.frames
+            if isinstance(frame.content, dict)
+            for item in frame.content.get("events", [])
+            if isinstance(item, dict)
+        )
         artifact_refs = tuple(dict.fromkeys(
             str(frame.metadata["artifact_ref"])
             for frame in observation.frames
@@ -61,6 +68,7 @@ class MultimodalObservationAdapter:
             sequence=sequence,
             entities=entities,
             relations=relations,
+            events=events,
             confidence=max(0.0, min(1.0, 1.0 - observation.uncertainty)),
             artifact_refs=artifact_refs,
         )
