@@ -323,6 +323,8 @@ class ResearchStore:
         if life is None:
             raise KeyError(f"digital life not found: {life_id}")
         cycle = life.cognitive_cycle()
+        life._event("cognitive_cycle", {"cycle_id": cycle.cycle_id, "authority": cycle.authority.__dict__, "intent": cycle.intent})
+        self._persist_life_event(life, life.events[-1])
         execution = None
         if execute and cycle.authority.allowed and cycle.intent:
             action = {"plan_research": "research", "request_experiment": "benchmark",
