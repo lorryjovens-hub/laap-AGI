@@ -241,6 +241,14 @@ class ResearchStore:
         self.db.commit(); return tasks
 
 
+    def save_life_cognition(self, life):
+        self.db.execute("INSERT OR REPLACE INTO mug_life_self_models(life_id,identity,model_json,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP)",(life.life_id,life.self_model.identity,json.dumps(life.self_model.snapshot())))
+        for goal in life.goals.active():
+            self.db.execute("INSERT OR REPLACE INTO mug_life_goals(goal_id,life_id,title,level,parent_id,priority,status) VALUES (?,?,?,?,?,?,?)",(goal.goal_id,life.life_id,goal.title,goal.level,goal.parent_id,goal.priority,goal.status))
+        reflection=life.reflect()
+        self.db.execute("INSERT OR REPLACE INTO mug_life_reflections(reflection_id,life_id,cycle,reflection_json) VALUES (?,?,?,?)",(f"reflection:{life.life_id}:{life.state.cycle}",life.life_id,life.state.cycle,json.dumps(reflection)))
+        self.db.commit(); return reflection
+
     def create_digital_life(self, life_id):
         life=DigitalResearchLife(life_id); self.digital_lives[life_id]=life
         self.db.execute("INSERT OR REPLACE INTO mug_digital_lives(life_id,phase,state_json,goal,world_snapshot_json) VALUES (?,?,?,?,?)",
