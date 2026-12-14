@@ -18,7 +18,7 @@ from ..digital_life import DigitalResearchLife, SensorySignal, SignalType
 from ..digital_life.persistence import LifePersistence
 from ..multimodal import OutputModality, OutputRequest, MultimodalOutputRouter, OutputPolicy, TextRenderer, SpeechRenderer, ImageRenderer, VideoRenderer, UIStateRenderer, StructuredRenderer
 from ..exploration import ExplorationEngine, MultidisciplinaryPlanner, Domain, ResearchMethod, ResearchQuestion, ExplorationPlan, ExplorationResult
-from laap.scientific_runtime import ScientificExecutionFabric, DeterministicExecutor, ExecutionKind, ResearchWorkerFabric
+from laap.scientific_runtime import (ScientificExecutionFabric, DeterministicExecutor, ExecutionKind, ResearchWorkerFabric, ProductionWorkerRegistry, EndToEndDiscoveryCycle)
 
 
 class ResearchStore:
@@ -51,6 +51,8 @@ class ResearchStore:
             ExecutionKind.BENCHMARK: DeterministicExecutor(),
             ExecutionKind.EXPERIMENT: DeterministicExecutor(),
         })
+        self.production_workers = ProductionWorkerRegistry()
+        self.discovery_cycle = EndToEndDiscoveryCycle(self)
         self.worker_fabric = ResearchWorkerFabric(self.jobs, self.execution_fabric, self.artifacts)
         self.action_orchestrator = ResearchActionOrchestrator(
             self.jobs, self.emit, record_gate=self.record_evidence_decision
@@ -241,6 +243,42 @@ class ResearchStore:
                   {"action":action,"job_id":job.job_id}, trace_id)
         return {"job_id":job.job_id,"trace_id":trace_id,"action":action,"node_id":node_id,"status":job.status.value}
 
+
+    def register_production_worker(self, kind, executor):
+        """Explicitly register a real scientific adapter without replacing the reference fabric."""
+        kind = kind if isinstance(kind, ExecutionKind) else ExecutionKind(kind)
+        self.production_workers.register(kind, executor)
+        self.execution_fabric.register(kind, executor)
+        return {"kind": kind.value, "registered": True, "workers": list(self.production_workers.kinds())}
+
+    def start_discovery_cycle(self, cycle_id, question_id, statement, observations, gaps, domains=None):
+        result = self.discovery_cycle.start(
+            cycle_id, question_id, statement, observations, gaps, domains
+        )
+        return result.__dict__
+
+    def save_discovery_cycle(self, cycle_id, question_id, status, hypothesis_ids, job_ids, observations, gaps):
+        self.db.execute(
+            """INSERT OR REPLACE INTO mug_scientific_discovery_cycles
+            (cycle_id,question_id,status,hypothesis_ids_json,job_ids_json,observations_json,gaps_json,updated_at)
+            VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)""",
+            (cycle_id, question_id, status, json.dumps(list(hypothesis_ids)),
+             json.dumps(list(job_ids)), json.dumps(list(observations)), json.dumps(list(gaps))),
+        )
+        self.db.commit()
+
+    def discovery_cycles(self, question_id=None, limit=50):
+        if question_id:
+            rows = self.db.execute(
+                "SELECT * FROM mug_scientific_discovery_cycles WHERE question_id=? ORDER BY created_at DESC LIMIT ?",
+                (question_id, limit),
+            ).fetchall()
+        else:
+            rows = self.db.execute(
+                "SELECT * FROM mug_scientific_discovery_cycles ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def execute_scientific_job(self, job_id, worker_id="scientific-reference-worker"):
         """Execute through the unified worker fabric and require Evidence Kernel verification."""
