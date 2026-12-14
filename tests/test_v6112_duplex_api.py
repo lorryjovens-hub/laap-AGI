@@ -36,7 +36,7 @@ async def test_duplex_rejects_raw_camera_frames_on_semantic_socket():
         await ws.receive_json(timeout=2)
         await ws.send_json({
             "event": "input", "modality": "camera", "sequence": 1,
-            "payload": {"frame": "AAAA"},
+            "payload": {"frame_bytes": "AAAA"},
             "metadata": {"semantic": True},
         })
         response = await ws.receive_json(timeout=2)
@@ -59,5 +59,28 @@ async def test_duplex_interrupt_is_control_event():
         assert response["event"] == "interrupt"
         assert response["payload"]["reason"] == "user"
         await ws.close()
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_duplex_accepts_allowlisted_semantic_camera_projection():
+    client = TestClient(TestServer(create_app()))
+    await client.start_server()
+    try:
+        ws = await client.ws_connect("/v1/duplex")
+        await ws.receive_json(timeout=2)
+        await ws.send_json({
+            "event": "input", "modality": "camera", "sequence": 1,
+            "payload": {
+                "entities": [{"entity_id": "person:1", "label": "person"}],
+                "relations": [], "events": [{"type": "person_detected"}],
+                "artifact_ref": "artifact:camera:1",
+            },
+            "metadata": {"semantic": True},
+        })
+        response = await ws.receive_json(timeout=2)
+        assert response["event"] == "input.scheduled"
+        assert response["payload"]["modality"] == "camera"
     finally:
         await client.close()
