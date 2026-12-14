@@ -4,6 +4,11 @@ from .contracts import (
 )
 from .compiler import OutputCompiler
 from .session import DuplexSession, SessionState
+from .perception import PerceptionModality, PerceptionFrame, FusedObservation, MultimodalPerception
+from .generation import GenerationKind, GenerationRequest, GenerationArtifact, GenerationRegistry
+from .memory import MultimodalMemory, MultimodalMemoryStore
+from .embodiment import DeviceKind, DeviceCommand, EmbodiedDeviceGateway
+from .loop import CognitiveLoop
 
 __all__ = [
     "InputModality","OutputModality","StreamEvent","InputFrame","OutputFrame",
