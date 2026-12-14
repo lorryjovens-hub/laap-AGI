@@ -21,7 +21,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.13.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="2.14.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -100,10 +100,24 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             raise HTTPException(status_code=404,detail="research job not found")
         if row["status"] not in {JobStatus.QUEUED.value,JobStatus.RUNNING.value}:
             raise HTTPException(status_code=409,detail="research job is not executable")
-        result=await research_store.execute_next_domain_action(worker_id)
-        if result is None or result.get("job_id") != job_id:
+        result=await research_store.execute_domain_action(job_id, worker_id)
+        if result is None:
             raise HTTPException(status_code=409,detail="job was not claimed")
         return result
+
+    @app.get("/api/v1/research/evidence/{evidence_id}")
+    async def research_evidence(evidence_id:str):
+        decisions=research_store.evidence_decisions(evidence_id,100)
+        if not decisions:
+            raise HTTPException(status_code=404,detail="evidence not found")
+        return {"evidence_id":evidence_id,"decisions":decisions}
+
+    @app.post("/api/v1/research/evidence/{evidence_id}/verify")
+    async def verify_research_evidence(evidence_id:str):
+        decisions=research_store.evidence_decisions(evidence_id,1)
+        if not decisions:
+            raise HTTPException(status_code=404,detail="evidence not found")
+        return decisions[0]
 
     @app.get("/api/v1/research/provenance")
     async def research_provenance(node_id:str|None=None, limit:int=Query(100,ge=1,le=500)):
