@@ -19,7 +19,8 @@ class SQLiteObservationStore:
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute("""
             CREATE TABLE IF NOT EXISTS observation_events (
-                event_id TEXT PRIMARY KEY,
+                event_order INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_id TEXT NOT NULL UNIQUE,
                 source_id TEXT NOT NULL,
                 sequence INTEGER NOT NULL,
                 observed_at REAL NOT NULL,
@@ -52,15 +53,13 @@ class SQLiteObservationStore:
                 self._db.rollback()
                 return False
 
-    def load_events(self, *, after_observed_at: float | None = None) -> tuple[ObservationEvent, ...]:
-        query = "SELECT payload_json FROM observation_events"
-        params: tuple = ()
-        if after_observed_at is not None:
-            query += " WHERE observed_at >= ?"
-            params = (after_observed_at,)
-        query += " ORDER BY observed_at ASC, source_id ASC, sequence ASC"
+    def load_events(self) -> tuple[ObservationEvent, ...]:
+        # Ingestion order, not event time, preserves each source's sequence when
+        # device clocks drift or delayed events arrive from different sensors.
         with self._lock:
-            rows = self._db.execute(query, params).fetchall()
+            rows = self._db.execute(
+                "SELECT payload_json FROM observation_events ORDER BY event_order ASC"
+            ).fetchall()
         events = []
         for (raw,) in rows:
             item = json.loads(raw)
