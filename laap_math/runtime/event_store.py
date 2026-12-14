@@ -20,7 +20,17 @@ class EventStore:
             parent_event_id TEXT,
             event_hash TEXT NOT NULL UNIQUE
         )""")
-        columns = {row[1] for row in self.db.execute("PRAGMA table_info(mug_runtime_events)").fetchall()}\n        if "parent_hash" not in columns:\n            self.db.execute("ALTER TABLE mug_runtime_events ADD COLUMN parent_hash TEXT")\n        self.db.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_trace ON mug_runtime_events(trace_id, occurred_at)")
+        columns = {row[1] for row in self.db.execute(
+            "PRAGMA table_info(mug_runtime_events)"
+        ).fetchall()}
+        if "parent_hash" not in columns:
+            self.db.execute(
+                "ALTER TABLE mug_runtime_events ADD COLUMN parent_hash TEXT"
+            )
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_runtime_events_trace "
+            "ON mug_runtime_events(trace_id, occurred_at)"
+        )
         self.db.commit()
 
     def append(self, event: ResearchEvent) -> str:
