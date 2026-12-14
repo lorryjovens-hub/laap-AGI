@@ -109,5 +109,9 @@ class ResearchStore:
         result = self.action_orchestrator.execute_next(worker_id)
         return result.__dict__ if result else None
 
+    async def execute_next_domain_action(self, worker_id="local-research-worker"):
+        result = await self.action_orchestrator.execute_next_domain(worker_id)
+        return result.__dict__ if result else None
+
     def metrics_snapshot(self):
         return self.metrics.snapshot()
