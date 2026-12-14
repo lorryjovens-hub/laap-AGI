@@ -17,6 +17,7 @@ type AgentPresence={agent_id:string;role:string;stage:string;status:string;subje
 type MotionEvent={event_id:string;kind:string;stage:string;subject_id:string;trace_id:string};
 type MUGNode={node_id:string;kind:string;label:string;canonical_id:string;status:string;revision:string};
 type MUGEdge={source:string;target:string;kind:string;weight:number;revision:string};
+type NodeWorld={node:MUGNode;relations:{nodes:MUGNode[];edges:MUGEdge[]};research:{events:ResearchEvent[];agents:AgentPresence[]}};
 
 const fallback:Dashboard={entities:{total:1248,by_type:{THEOREM:382,OBJECT:214,STRUCTURE:176,PROBLEM:91},by_status:{VERIFIED:612,OPEN:304,PROPOSED:227,DISPROVED:105}},edges:3842,memory_items:486};
 const modules:{label:string;title:string;desc:string;icon:LucideIcon;visual:string}[]=[
@@ -43,6 +44,8 @@ export default function Home(){
  const [universeNodes,setUniverseNodes]=useState<MUGNode[]>([]);
  const [universeEdges,setUniverseEdges]=useState<MUGEdge[]>([]);
  const [activeNode,setActiveNode]=useState<string|null>(null);
+ const [nodeWorld,setNodeWorld]=useState<NodeWorld|null>(null);
+ const [worldLoading,setWorldLoading]=useState(false);
  const [hits,setHits]=useState<Hit[]>([]);
  const [selected,setSelected]=useState<Hit|null>(null);
  const [apps,setApps]=useState<AppCandidate[]>([]);
@@ -74,6 +77,7 @@ export default function Home(){
   const timer=window.setInterval(refresh,5000);
   return()=>window.clearInterval(timer);
  },[]);
+ useEffect(()=>{if(!activeNode){setNodeWorld(null);return;}setWorldLoading(true);fetch("/api/v1/mug/nodes/"+encodeURIComponent(activeNode)+"/world?event_limit=12").then(r=>r.ok?r.json():null).then(x=>setNodeWorld(x)).catch(()=>setNodeWorld(null)).finally(()=>setWorldLoading(false));},[activeNode]);
  async function search(e:React.FormEvent){e.preventDefault();if(!q.trim())return;const r=await fetch("/api/v1/search?q="+encodeURIComponent(q)+"&limit=8");if(r.ok)setHits((await r.json()).hits||[]);}
  const bars=useMemo(()=>Object.entries(data.entities.by_type).slice(0,6),[data]);
 
@@ -172,7 +176,7 @@ export default function Home(){
       <svg className="graphLinks" viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true">{universeEdges.slice(0,80).map((e,i)=>{const s=universeNodes.find(n=>n.node_id===e.source),t=universeNodes.find(n=>n.node_id===e.target);if(!s||!t)return null;const a=(stablePoint(s.node_id,i)),b=(stablePoint(t.node_id,i+7));return <line key={e.source+e.target+i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={activeNode&&(e.source===activeNode||e.target===activeNode)?"link activeLink":"link"}/>})}</svg>
       {universeNodes.slice(0,42).map((n,i)=>{const p=stablePoint(n.node_id,i);const active=activeNode===n.node_id;return <motion.button key={n.node_id} className={"graphNode "+(active?"selected":"")+" "+n.kind} style={{left:p.x+"%",top:p.y+"%"}} onClick={()=>{setActiveNode(n.node_id);setQ(n.label)}} whileHover={reduced?{}:{scale:1.18}} transition={spring}><span className="graphDot"/><b>{n.label||n.node_id}</b><small>{n.kind} · {n.status}</small></motion.button>})}
     </div>
-    <AnimatePresence>{activeNode&&<motion.div className="universeInspector glass" initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,y:10}}>{(()=>{const n=universeNodes.find(x=>x.node_id===activeNode);return n?<><div><span className="tag">{n.kind.toUpperCase()}</span><b>{n.label}</b></div><small>{n.canonical_id} · {n.status} · revision {n.revision}</small><button onClick={()=>setActiveNode(null)} aria-label="Close node inspector"><CheckCircle2 size={14}/></button></>:null})()}</motion.div></AnimatePresence>
+    <AnimatePresence>{activeNode&&<motion.aside className="nodeWorld glass" initial={{opacity:0,x:18}} animate={{opacity:1,x:0}} exit={{opacity:0,x:18}} aria-label="Mathematical node research world">{worldLoading?<div className="worldLoading"><Activity size={16}/>Loading research world…</div>:nodeWorld?<><div className="worldHeader"><div><span className="tag">{nodeWorld.node.kind.toUpperCase()}</span><h3>{nodeWorld.node.label}</h3><p>{nodeWorld.node.canonical_id}</p></div><button onClick={()=>setActiveNode(null)} aria-label="Close research world"><CheckCircle2 size={16}/></button></div><div className="worldStats"><div><b>{nodeWorld.relations.nodes.length}</b><span>relations</span></div><div><b>{nodeWorld.research.events.length}</b><span>events</span></div><div><b>{nodeWorld.research.agents.length}</b><span>agents</span></div></div><div className="worldSection"><span className="tag">RESEARCH</span>{nodeWorld.research.agents.length?nodeWorld.research.agents.map(a=><div className="worldAgent" key={a.agent_id}><i className={"agentOrb "+a.status}><i/></i><div><b>{a.role}</b><small>{a.status.toUpperCase()} · {a.stage}</small></div></div>):<p className="worldEmpty">No active agent trajectory is attached to this object yet.</p>}</div><div className="worldSection"><span className="tag">RECENT EVIDENCE</span>{nodeWorld.research.events.length?nodeWorld.research.events.slice(0,5).map(e=><div className="worldEvent" key={e.event_id}><b>{e.event_type.replaceAll("."," · ").toUpperCase()}</b><small>{e.stage.toUpperCase()} · {new Date(e.occurred_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small></div>):<p className="worldEmpty">No runtime evidence linked yet.</p>}</div><div className="worldFooter"><span>{nodeWorld.node.status}</span><span>REV {nodeWorld.node.revision}</span><button onClick={()=>setQ(nodeWorld.node.label)}>Research this object <ArrowUpRight size={13}/></button></div></>:<div className="worldEmpty">Unable to load this research world.</div>}</motion.aside></AnimatePresence>
    </section>
   </Reveal>
 
