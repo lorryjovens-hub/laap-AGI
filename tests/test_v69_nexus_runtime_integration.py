@@ -93,6 +93,26 @@ class TestNexusRuntimeIntegration(unittest.TestCase):
             self.runtime.cycle(self.event(), self.context, now=9.0)
         self.assertEqual(self.world.model.snapshot.version, 0)
 
+    def test_invalid_prediction_horizon_is_rejected_before_world_mutation(self):
+        with self.assertRaises(ValueError):
+            self.runtime.cycle(
+                self.event(), self.context, now=10.2,
+                prediction_horizon_seconds=10_000.0,
+            )
+        self.assertEqual(self.world.model.snapshot.version, 0)
+
+    def test_trace_stores_event_labels_not_unbounded_payloads(self):
+        result = self.runtime.cycle(
+            self.event(events=({
+                "type": "hazard_detected",
+                "payload": "do not persist arbitrary raw content",
+            },)),
+            self.context, now=10.2, trajectory_id="life:one/task:minimal",
+        )
+        observation_record = result.trajectory_records[0]
+        self.assertEqual(observation_record.payload["event_types"], ["hazard_detected"])
+        self.assertNotIn("payload", observation_record.payload)
+
 
 if __name__ == "__main__":
     unittest.main()
