@@ -40,6 +40,7 @@ class MigrationRunner:
             Migration(213, "capability_memory", V213CapabilityMemory.sql),
             Migration(214, "evidence_verification_gate", (root / "schema_v214.sql").read_text()),
             Migration(215, "evidence_capability_core", (root / "schema_v215.sql").read_text()),
+            Migration(216, "scholar_publication_ecosystem", (root / "schema_v216.sql").read_text()),
         ]
         applied = self.applied()
         for migration in migrations:
