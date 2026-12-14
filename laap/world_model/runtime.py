@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from threading import RLock
 
 from laap.realtime_cognition.models import ObservationEvent
 from .engine import TemporalWorldModel
@@ -17,15 +18,24 @@ class PersistentWorldModelRuntime:
         self.store = SQLiteObservationStore(database)
         self.model = model or TemporalWorldModel()
         self.predictor = predictor or ConstantVelocityPredictor()
+        self._lock = RLock()
         for event in self.store.load_events():
             self.model.apply(event)
 
     def observe(self, event: ObservationEvent) -> dict:
-        # Persist first. A rejected duplicate/out-of-order event is not applied.
-        if not self.store.append(event):
-            return {"applied": False, "snapshot": self.model.snapshot}
-        snapshot, applied = self.model.apply(event)
-        return {"applied": applied, "snapshot": snapshot}
+        event.validate()
+        with self._lock:
+            # Reject stale source sequences before they enter the durable log.
+            current_sequence = self.model.snapshot.source_sequences.get(event.source_id, -1)
+            if event.sequence <= current_sequence:
+                return {"applied": False, "snapshot": self.model.snapshot}
+            # Persist first; if the durable append fails, in-memory state is unchanged.
+            if not self.store.append(event):
+                return {"applied": False, "snapshot": self.model.snapshot}
+            snapshot, applied = self.model.apply(event)
+            if not applied:
+                raise RuntimeError("world model rejected an event accepted by the durable store")
+            return {"applied": True, "snapshot": snapshot}
 
     def predict(self, *, now: float, horizon_seconds: float):
         return self.predictor.predict(
