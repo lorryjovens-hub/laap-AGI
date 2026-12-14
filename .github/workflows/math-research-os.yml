@@ -36,7 +36,8 @@ jobs:
           echo "${LEAN_SHA256}  /tmp/lean.tar.zst" | sha256sum -c -
           mkdir -p "$HOME/.local/lean"
           tar --use-compress-program=unzstd -xf /tmp/lean.tar.zst -C "$HOME/.local/lean"
-          LEAN_ROOT="$HOME/.local/lean/lean-${LEAN_VERSION}"
+          LEAN_ROOT="$(find "$HOME/.local/lean" -maxdepth 3 -type f -name lean -print -quit | xargs -r dirname | xargs -r dirname)"
+          test -x "$LEAN_ROOT/bin/lean"
           echo "$LEAN_ROOT/bin" >> "$GITHUB_PATH"
           echo "LEAN_ROOT=$LEAN_ROOT" >> "$GITHUB_ENV"
       - name: Verify toolchain and mathlib pins
