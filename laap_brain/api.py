@@ -636,12 +636,21 @@ async def handle_duplex(request):
             if event == "close":
                 break
             if event == "interrupt":
+                interrupted_session = session_id
                 for stream_id in streams:
                     await scheduler.cancel_stream(stream_id)
-                    await scheduler.reset_stream(stream_id)
                 await send_event({
-                    "event": "interrupt", "session_id": session_id,
+                    "event": "interrupt", "session_id": interrupted_session,
                     "timestamp": time.time(), "payload": {"reason": str(body.get("reason", "user"))[:128]},
+                })
+                # A fresh session namespace prevents post-interrupt sequence
+                # numbers from colliding with the durable world-model event log.
+                session_id = f"duplex:{uuid.uuid4().hex}"
+                streams = {f"{session_id}:{name}" for name in _DUPLEX_MODALITIES}
+                await send_event({
+                    "event": "session.start", "session_id": session_id, "sequence": 0,
+                    "timestamp": time.time(),
+                    "payload": {"transport": "websocket", "scheduler": "v1", "epoch_reset": True},
                 })
                 continue
             if event != "input":
