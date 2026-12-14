@@ -262,15 +262,18 @@ class ResearchStore:
 
 
     def load_digital_life(self, life_id):
-        """Reconstruct a digital life from durable state."""
-        life = self.digital_lives.get(life_id)
-        if life is None:
-            row = self.db.execute("SELECT life_id FROM mug_digital_lives WHERE life_id=?", (life_id,)).fetchone()
-            if row is None:
-                return None
-            life = DigitalResearchLife(life_id)
-            self.digital_lives[life_id] = life
-        return self.life_persistence.hydrate(life)
+        """Reconstruct a fresh digital life from durable state."""
+        row = self.db.execute(
+            "SELECT life_id FROM mug_digital_lives WHERE life_id=?",
+            (life_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        life = DigitalResearchLife(life_id)
+        self.life_persistence.hydrate(life)
+        self.digital_lives[life_id] = life
+        return life
+
 
     def persist_life_state(self, life):
         state = life.state
