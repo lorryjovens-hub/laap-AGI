@@ -5,7 +5,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 _EVENT_TYPE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$")
 _SCHEMA_VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
@@ -13,6 +13,14 @@ _SCHEMA_VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*
 
 class ContractError(ValueError):
     """Raised when an event violates a canonical contract."""
+
+
+@dataclass(frozen=True)
+class EventContract:
+    event_type: str
+    schema_version: str
+    validate_payload: Callable[[Mapping[str, Any]], None]
+    description: str = ""
 
 
 def canonical_json(value: Any) -> str:
