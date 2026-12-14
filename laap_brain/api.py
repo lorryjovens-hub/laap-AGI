@@ -502,6 +502,22 @@ def _contains_raw_media(value: Any, depth: int = 0) -> bool:
     return False
 
 
+def _is_semantic_media_projection(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    allowed = {"entities", "relations", "events", "labels", "artifact_ref", "timestamp", "confidence", "source"}
+    if not set(payload).issubset(allowed) or _contains_raw_media(payload):
+        return False
+    for key in ("entities", "relations", "events", "labels"):
+        if key in payload and (
+            not isinstance(payload[key], list)
+            or len(payload[key]) > 256
+            or not all(isinstance(item, dict) for item in payload[key])
+        ):
+            return False
+    return True
+
+
 def _duplex_priority(modality: str) -> StreamPriority:
     if modality in {"system"}:
         return StreamPriority.CONTROL
@@ -592,8 +608,8 @@ async def handle_duplex(request):
                 await send_event({"event": "error", "payload": {"code": "invalid_input_contract"}})
                 continue
             if modality in {"camera", "screen"} and (
-                not isinstance(payload, dict) or metadata.get("semantic") is not True
-                or _contains_raw_media(payload)
+                metadata.get("semantic") is not True
+                or not _is_semantic_media_projection(payload)
             ):
                 await send_event({
                     "event": "error",
