@@ -6,6 +6,7 @@ from dataclasses import asdict
 from .models import DriveState, LifePhase, LifeState, SensorySignal, SignalType
 from .cognition import Goal, SelfModel
 from .goals import GoalHierarchy
+from .world_model import ResearchWorldModel
 
 
 class LifePersistence:
@@ -94,6 +95,10 @@ class LifePersistence:
             "FROM mug_life_signals WHERE life_id=? ORDER BY created_at, rowid LIMIT 1000",
             (life.life_id,),
         ).fetchall()
+        life.world = ResearchWorldModel()
+        for signal in life.perception.buffer:
+            life.world.observe(signal)
+
         life.perception.buffer = [
             SensorySignal(
                 r["signal_id"], r["source"], SignalType(r["signal_type"]),
