@@ -38,6 +38,12 @@ export default function Home(){
  const [research,setResearch]=useState<ResearchState|null>(null);
  const [runs,setRuns]=useState<any[]>([]);
  const [runtime,setRuntime]=useState<RuntimeState|null>(null);
+ const [commandOpen,setCommandOpen]=useState(false);
+ useEffect(()=>{
+  const onKey=(e:KeyboardEvent)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();setCommandOpen(v=>!v)}if(e.key==="Escape")setCommandOpen(false)};
+  window.addEventListener("keydown",onKey);
+  return()=>window.removeEventListener("keydown",onKey);
+ },[]);
  useEffect(()=>{
   fetch("/api/v1/dashboard").then(r=>r.ok?r.json():null).then(x=>x&&setData(x)).catch(()=>{});
   fetch("/api/v1/applications").then(r=>r.ok?r.json():null).then(x=>x&&setApps(x.applications||[])).catch(()=>{});
@@ -45,7 +51,13 @@ export default function Home(){
   fetch("/api/v1/runtime/status").then(r=>r.ok?r.json():null).then(x=>x&&setRuntime(x)).catch(()=>{});
   fetch("/api/v1/research/autonomous/runs?limit=8").then(r=>r.ok?r.json():null).then(x=>x&&setRuns(x.runs||[])).catch(()=>{});
   fetch("/api/v1/metrics").then(r=>r.ok?r.json():null).then(x=>x&&setMetrics(x)).catch(()=>{});
-  fetch("/api/v1/research/jobs?limit=8").then(r=>r.ok?r.json():null).then(x=>x&&setJobs(x.jobs||[])).catch(()=>{});
+  const refresh=()=>{
+   fetch("/api/v1/metrics").then(r=>r.ok?r.json():null).then(x=>x&&setMetrics(x)).catch(()=>{});
+   fetch("/api/v1/research/jobs?limit=8").then(r=>r.ok?r.json():null).then(x=>x&&setJobs(x.jobs||[])).catch(()=>{});
+   fetch("/api/v1/runtime/status").then(r=>r.ok?r.json():null).then(x=>x&&setRuntime(x)).catch(()=>{});
+  };
+  const timer=window.setInterval(refresh,5000);
+  return()=>window.clearInterval(timer);
  },[]);
  async function search(e:React.FormEvent){e.preventDefault();if(!q.trim())return;const r=await fetch("/api/v1/search?q="+encodeURIComponent(q)+"&limit=8");if(r.ok)setHits((await r.json()).hits||[]);}
  const bars=useMemo(()=>Object.entries(data.entities.by_type).slice(0,6),[data]);
@@ -53,7 +65,7 @@ export default function Home(){
  return <main className="shell">
   <header className="topbar glass">
    <div className="brand"><LaapMark mini/><div><strong>LAAP</strong><span>Mathematical Research OS <em>V2.12</em></span></div></div>
-   <div className="status"><Activity size={14}/><span>RSI research loop</span><b>READY</b></div>
+   <div className="topActions"><button className="commandTrigger glass" onClick={()=>setCommandOpen(true)} aria-label="Open command palette"><Search size={14}/><span>Command</span><kbd>⌘K</kbd></button><div className="status"><Activity size={14}/><span>RSI research loop</span><b>READY</b></div></div>
   </header>
 
   <motion.section className="hero identity-hero" initial={reduced?false:"hidden"} animate={reduced?"show":"show"} variants={reveal}>
@@ -134,8 +146,25 @@ export default function Home(){
    <section className="panel glass"><SectionHead eyebrow="SYSTEM STATE" title="Knowledge distribution" text="Current entity distribution across the research graph." icon={Database}/><div className="bars">{bars.map(([k,v])=><div className="barRow" key={k}><span>{k}</span><div><motion.i initial={{width:0}} whileInView={{width:Math.min(100,Math.max(4,v/data.entities.total*100*2))+"%"}} viewport={{once:true}} transition={{duration:.8,ease:[.22,1,.36,1]}}/></div><b>{v}</b></div>)}</div></section>
   </Reveal>
 
+  <CommandPalette open={commandOpen} close={()=>setCommandOpen(false)} search={(value)=>{setQ(value);setCommandOpen(false)}} />
   <AnimatePresence>{selected&&<motion.button className="detail glass" onClick={()=>setSelected(null)} initial={{opacity:0,y:20}} animate={{opacity:1,y:0}} exit={{opacity:0,y:20}}><b>{selected.name}</b><span>{selected.entity_type} · {selected.status}</span><small>{selected.reason}</small></motion.button>}</AnimatePresence>
  </main>
+}
+
+function CommandPalette({open,close,search}:{open:boolean;close:()=>void;search:(value:string)=>void}){
+ const actions=[
+  ["Search mathematics","Search the mathematical universe…","search"],
+  ["Explore theorem","Find verified theorems and structures","theorem"],
+  ["Start research","Open an autonomous research trajectory","research"],
+  ["Verify proof","Inspect formal verification state","proof"],
+  ["Run benchmark","Compare baseline and candidate capability","benchmark"],
+  ["Research frontier","Explore open problems and conjectures","frontier"]
+ ];
+ const [value,setValue]=useState("");
+ useEffect(()=>{if(open){setValue("");requestAnimationFrame(()=>document.getElementById("laap-command-input")?.focus())}},[open]);
+ if(!open)return null;
+ const filtered=actions.filter(a=>(a[0]+" "+a[1]).toLowerCase().includes(value.toLowerCase()));
+ return <AnimatePresence><motion.div className="commandBackdrop" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onMouseDown={close}><motion.div className="commandPalette glass" initial={{opacity:0,y:-18,scale:.98}} animate={{opacity:1,y:0,scale:1}} exit={{opacity:0,y:-12,scale:.98}} onMouseDown={e=>e.stopPropagation()}><div className="commandInput"><Search size={17}/><input id="laap-command-input" value={value} onChange={e=>setValue(e.target.value)} placeholder="Search, explore, research…" /><kbd>ESC</kbd></div><div className="commandList">{filtered.map(a=><button key={a[0]} onClick={()=>search(a[2])}><span><b>{a[0]}</b><small>{a[1]}</small></span><ArrowUpRight size={15}/></button>)}</div><div className="commandFooter"><span>LAAP COMMAND</span><span>Mathematics · Research · Agents · Runtime</span></div></motion.div></motion.div></AnimatePresence>
 }
 
 function Reveal({children,delay=0,wide=false}:{children:React.ReactNode;delay?:number;wide?:boolean}){return <motion.div className={wide?"reveal wideReveal":"reveal"} variants={reveal} initial="hidden" whileInView="show" viewport={{once:true,amount:.12}} transition={{delay}}>{children}</motion.div>}
