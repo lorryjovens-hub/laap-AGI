@@ -1,8 +1,8 @@
-# LAAP V6.11.1 — Streaming Cognitive Scheduler & Gesture-aware Client
+# LAAP V6.11.1 — Gesture-aware Multimodal Client Interaction Layer
 
 ## Scope
 
-This increment advances the client experience alongside the realtime media path. It does not claim that the server-side streaming scheduler, WebRTC media transport, or actuator execution is complete.
+This increment advances the client interaction layer alongside the realtime media path. It does not claim that the server-side streaming scheduler, WebRTC media transport, or actuator execution is complete.
 
 ## Client experience
 
