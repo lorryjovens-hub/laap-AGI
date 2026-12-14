@@ -28,7 +28,8 @@ except ImportError:
     sys.exit(1)
 
 from laap_brain.config import BRAIN_DIR, STATE_DIR, LAAP_ROOT
-from laap_brain.integrator import HermesIntegrator, IntegrationConfig, CognitiveState\nfrom laap.multimodal_runtime.scheduler import StreamPriority, StreamingCognitiveScheduler\nfrom laap.multimodal_runtime.streaming import StreamChunk
+from laap_brain.integrator import HermesIntegrator, IntegrationConfig, CognitiveState
+from laap.multimodal_runtime.scheduler import StreamPriority, StreamingCognitiveScheduler\nfrom laap.multimodal_runtime.streaming import StreamChunk
 
 logger = logging.getLogger("laap.api")
 
@@ -642,7 +643,8 @@ def create_app() -> web.Application:
     """创建 LAAP Brain API 应用。"""
     app = web.Application()
     app.router.add_get("/", handle_root)
-    app.router.add_get("/health", handle_health)\n    app.router.add_get("/v1/duplex", handle_duplex)
+    app.router.add_get("/health", handle_health)
+    app.router.add_get("/v1/duplex", handle_duplex)
     app.router.add_get("/v1/models", handle_models)
     app.router.add_post("/v1/chat/completions", handle_chat_completions)
     app.router.add_post("/v1/cognitive_state", handle_cognitive_state)
