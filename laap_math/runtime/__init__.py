@@ -16,3 +16,5 @@ __all__ = [
     "ResearchAuthorizer", "ResearchIdentity", "ResearchRole", "AuthorizationError",
     "MetricsRegistry", "WorkerKind", "WorkerCapability", "WorkerLease", "WorkerExecutor", "LocalWorkerExecutor", "SandboxPolicy",
 ]
+
+from .agents import AgentPresence, project_agent_presence
