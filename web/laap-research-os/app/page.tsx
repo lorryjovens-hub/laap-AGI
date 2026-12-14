@@ -14,6 +14,7 @@ type RuntimeMetrics={requests:number;jobs_enqueued:number;jobs_succeeded:number;
 type ResearchJob={job_id:string;experiment_id:string;status:string;attempts:number;max_attempts:number;created_at:string;worker_id?:string|null};
 type ResearchEvent={event_id:string;event_type:string;stage:string;subject_id:string;occurred_at:string;trace_id:string};
 type AgentPresence={agent_id:string;role:string;stage:string;status:string;subject_id:string|null;last_event_at:string|null;trace_id:string|null};
+type MotionEvent={event_id:string;kind:string;stage:string;subject_id:string;trace_id:string};
 
 const fallback:Dashboard={entities:{total:1248,by_type:{THEOREM:382,OBJECT:214,STRUCTURE:176,PROBLEM:91},by_status:{VERIFIED:612,OPEN:304,PROPOSED:227,DISPROVED:105}},edges:3842,memory_items:486};
 const modules:{label:string;title:string;desc:string;icon:LucideIcon;visual:string}[]=[
@@ -36,6 +37,7 @@ export default function Home(){
  const [jobs,setJobs]=useState<ResearchJob[]>([]);
  const [events,setEvents]=useState<ResearchEvent[]>([]);
  const [agents,setAgents]=useState<AgentPresence[]>([]);
+ const [motionEvents,setMotionEvents]=useState<MotionEvent[]>([]);
  const [hits,setHits]=useState<Hit[]>([]);
  const [selected,setSelected]=useState<Hit|null>(null);
  const [apps,setApps]=useState<AppCandidate[]>([]);
@@ -61,6 +63,7 @@ export default function Home(){
    fetch("/api/v1/runtime/status").then(r=>r.ok?r.json():null).then(x=>x&&setRuntime(x)).catch(()=>{});
    fetch("/api/v1/runtime/events?limit=8").then(r=>r.ok?r.json():null).then(x=>x&&setEvents(x.events||[])).catch(()=>{});
    fetch("/api/v1/research/agents?limit=100").then(r=>r.ok?r.json():null).then(x=>x&&setAgents(x.agents||[])).catch(()=>{});
+   fetch("/api/v1/runtime/events?limit=20").then(r=>r.ok?r.json():null).then(x=>x&&setMotionEvents((x.events||[]).map((e:ResearchEvent)=>({event_id:e.event_id,kind:e.event_type,stage:e.stage,subject_id:e.subject_id,trace_id:e.trace_id})))).catch(()=>{});
   };
   const timer=window.setInterval(refresh,5000);
   return()=>window.clearInterval(timer);
@@ -104,7 +107,7 @@ export default function Home(){
    </section>
   </Reveal>
 
-  <section className="metrics">{[["Canonical entities",data.entities.total],["Graph relations",data.edges],["Research memory",data.memory_items],["Verified",data.entities.by_status?.VERIFIED||0]].map(([label,value],i)=><Reveal key={String(label)} delay={i*.04}><Metric label={String(label)} value={value as number}/></Reveal>)}</section>
+  <AnimatePresence>{motionEvents.slice(0,1).map(e=><motion.div key={e.event_id} className="motionToast glass" initial={{opacity:0,y:-14,scale:.96}} animate={{opacity:1,y:0,scale:1}} exit={{opacity:0,y:-10}}><span className={"semanticOrb "+e.stage}><i/></span><div><b>{motionLabel(e.kind)}</b><small>{e.subject_id} · {e.stage.toUpperCase()}</small></div><span className="motionPulse"/></motion.div>)}</AnimatePresence>\n\n  <section className="metrics">{[["Canonical entities",data.entities.total],["Graph relations",data.edges],["Research memory",data.memory_items],["Verified",data.entities.by_status?.VERIFIED||0]].map(([label,value],i)=><Reveal key={String(label)} delay={i*.04}><Metric label={String(label)} value={value as number}/></Reveal>)}</section>
 
   <section className="grid">
    {modules.map((m,i)=><Reveal key={m.label} delay={i*.05}><VisualCard {...m} onExplore={()=>setQ(m.title.replace("Mathematical ",""))}/></Reveal>)}
@@ -169,7 +172,7 @@ export default function Home(){
  </main>
 }
 
-function CommandPalette({open,close,search}:{open:boolean;close:()=>void;search:(value:string)=>void}){
+function motionLabel(kind:string){const k=kind.toLowerCase();if(k.includes("verified"))return "Verification confirmed";if(k.includes("started"))return "Research trajectory started";if(k.includes("failed"))return "Research attention required";if(k.includes("queued"))return "Experiment queued";if(k.includes("claimed"))return "Worker claimed experiment";if(k.includes("accepted"))return "Evidence accepted";return "Research event";}\n\nfunction CommandPalette({open,close,search}:{open:boolean;close:()=>void;search:(value:string)=>void}){
  const actions=[
   ["Search mathematics","Search the mathematical universe…","search"],
   ["Explore theorem","Find verified theorems and structures","theorem"],
