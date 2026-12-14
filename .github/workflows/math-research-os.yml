@@ -40,20 +40,23 @@ jobs:
           test -x "$LEAN_ROOT/bin/lean"
           echo "$LEAN_ROOT/bin" >> "$GITHUB_PATH"
           echo "LEAN_ROOT=$LEAN_ROOT" >> "$GITHUB_ENV"
+          echo "LEAN_SYSROOT=$LEAN_ROOT" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$LEAN_ROOT/lib/lean:$LEAN_ROOT/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
       - name: Verify toolchain and mathlib pins
         working-directory: formal/lean
         run: |
           set -euo pipefail
           test "$(cat lean-toolchain)" = "leanprover/lean4:v4.36.0"
-          test "$(sha256sum lean-toolchain | cut -d' ' -f1)" = "582a63f8c9f5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a"
+          test "$(sha256sum lean-toolchain | cut -d' ' -f1)" = "9387b82b68652509fde6b2b4c61210a71fcc4b68b65d02f025414e000d47b567"
           test "$(sha256sum lake-manifest.json | cut -d' ' -f1)" = "6f42624699a9ffd835f5e1a79544b74877b85de1fe0fc36352305aaf202db49"
-          lean --version
+          test -x "$LEAN_ROOT/bin/lean"
+          test -x "$LEAN_ROOT/bin/lake"
       - name: Fetch pinned mathlib
         working-directory: formal/lean
-        run: lake update
+        run: "$LEAN_ROOT/bin/lake" update
       - name: Run kernel smoke theorem
         working-directory: formal/lean
-        run: lake env lean LaapFormal.lean
+        run: "$LEAN_ROOT/bin/lake" env "$LEAN_ROOT/bin/lean" LaapFormal.lean
 
   web:
     runs-on: ubuntu-latest

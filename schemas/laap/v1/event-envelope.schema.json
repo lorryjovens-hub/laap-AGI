@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://laap.dev/schemas/v1/event-envelope.schema.json",
+  "title": "LAAP Event Envelope",
+  "description": "Transport-neutral, versioned semantic event envelope.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id", "event_type", "schema_version", "occurred_at", "emitted_at",
+    "producer", "correlation_id", "payload"
+  ],
+  "properties": {
+    "event_id": {"type": "string", "minLength": 1},
+    "event_type": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"},
+    "schema_version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"},
+    "occurred_at": {"type": "number", "minimum": 0},
+    "emitted_at": {"type": "number", "minimum": 0},
+    "producer": {"type": "string", "minLength": 1},
+    "correlation_id": {"type": "string", "minLength": 1},
+    "payload": {"type": "object"},
+    "provenance": {"type": "object"},
+    "trace_id": {"type": ["string", "null"]},
+    "idempotency_key": {"type": ["string", "null"]},
+    "subject_id": {"type": ["string", "null"]},
+    "privacy_class": {"type": "string", "enum": ["public", "internal", "confidential", "restricted"]}
+  }
+}
