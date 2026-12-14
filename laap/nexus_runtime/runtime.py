@@ -153,7 +153,18 @@ class UnifiedNexusRuntime:
             predictions = self.world.predict(
                 now=now, horizon_seconds=prediction_horizon_seconds
             )
-        decision = self.policy.decide(self._decision_view(snapshot), context, now=now)
+        if observed["applied"]:
+            decision = self.policy.decide(self._decision_view(snapshot), context, now=now)
+        else:
+            # A duplicate/stale event must not retrigger a proposal from old state.
+            decision = DecisionResult(
+                decision_id=f"decision:{uuid4().hex}",
+                state_version=snapshot.version,
+                status="defer",
+                intent=None,
+                reasons=("observation_not_applied_duplicate_or_stale",),
+                requires_human_review=True,
+            )
 
         records: list[CognitiveTrajectoryRecord] = []
         common_provenance = {
