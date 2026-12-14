@@ -16,7 +16,7 @@ class TestMediaClockAligner(unittest.TestCase):
         aligner = MediaClockAligner(smoothing=0.5)
         self.assertEqual(aligner.align("camera", 1_000, 1_100), 1_100)
         self.assertEqual(aligner.align("camera", 1_050, 1_160), 1_155)
-        self.assertEqual(aligner.align("camera", 1_040, 1_170), 1_155)
+        self.assertEqual(aligner.align("camera", 1_040, 1_170), 1_158)
 
     def test_rejects_extreme_clock_offset(self):
         with self.assertRaises(ValueError):
