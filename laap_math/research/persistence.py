@@ -16,6 +16,7 @@ from ..scholar import ScholarResearchSystem, ScholarProfile, Manuscript, Manuscr
 from ..science_brain import ResearchMemory, MemoryItem, CapabilityCausalGraph, HypothesisEngine, ResearchSwarmCoordinator, MathematicalUniverse, EvidenceKernel2
 from ..digital_life import DigitalResearchLife, SensorySignal, SignalType
 from ..digital_life.persistence import LifePersistence
+from ..multimodal import OutputModality, OutputRequest, MultimodalOutputRouter, OutputPolicy, TextRenderer, SpeechRenderer, ImageRenderer, VideoRenderer, UIStateRenderer, StructuredRenderer
 
 
 class ResearchStore:
@@ -41,9 +42,32 @@ class ResearchStore:
         self.evidence_kernel_2 = EvidenceKernel2()
         self.digital_lives = {}
         self.life_persistence = LifePersistence(self.db)
+        self.multimodal = MultimodalOutputRouter([TextRenderer(), SpeechRenderer(), ImageRenderer(), VideoRenderer(), UIStateRenderer(), StructuredRenderer()], OutputPolicy())
         self.action_orchestrator = ResearchActionOrchestrator(
             self.jobs, self.emit, record_gate=self.record_evidence_decision
         )
+
+    def create_multimodal_output(self, life_id, content, modalities, locale="zh-CN", voice=None, style=None, target="user", metadata=None, request_id=None):
+        request_id = request_id or f"output:{uuid.uuid4().hex}"
+        parsed = tuple(m if isinstance(m, OutputModality) else OutputModality(m) for m in modalities)
+        request = OutputRequest(request_id, life_id, parsed, content, locale, voice, style, target, metadata or {})
+        envelope = self.multimodal.render(request)
+        raw = json.dumps({"request_id": request_id, "life_id": life_id, "modalities": [m.value for m in parsed], "target": target, "content": content, "locale": locale, "voice": voice, "style": style, "metadata": metadata or {}}, ensure_ascii=False, sort_keys=True, default=str, separators=(",", ":")).encode()
+        import hashlib
+        request_digest = hashlib.sha256(raw).hexdigest()
+        self.db.execute("INSERT OR REPLACE INTO mug_output_requests (request_id,life_id,modalities_json,target,status,request_digest) VALUES (?,?,?,?,?,?)", (request_id, life_id, json.dumps([m.value for m in parsed]), target, "prepared", request_digest))
+        for artifact in envelope.artifacts:
+            self.db.execute("INSERT OR REPLACE INTO mug_output_artifacts (artifact_id,request_id,modality,mime_type,status,content_json,digest,metadata_json) VALUES (?,?,?,?,?,?,?,?)", (artifact.artifact_id, request_id, artifact.modality.value, artifact.mime_type, artifact.status, json.dumps(artifact.content, ensure_ascii=False, default=str), artifact.digest, json.dumps(artifact.metadata, ensure_ascii=False, default=str)))
+        self.db.commit()
+        self.emit("life.output.prepared", RuntimeStage.EVIDENCE, life_id, {"request_id": request_id, "modalities": [m.value for m in parsed], "artifact_ids": [a.artifact_id for a in envelope.artifacts], "digest": envelope.digest})
+        return {"request_id": request_id, "life_id": life_id, "status": "prepared", "digest": envelope.digest, "policy": envelope.policy, "artifacts": [a.__dict__ for a in envelope.artifacts]}
+
+    def multimodal_output_history(self, life_id=None, limit=50):
+        if life_id:
+            rows = self.db.execute("SELECT * FROM mug_output_requests WHERE life_id=? ORDER BY created_at DESC LIMIT ?", (life_id, limit)).fetchall()
+        else:
+            rows = self.db.execute("SELECT * FROM mug_output_requests ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(row) for row in rows]
 
     def save_plan(self, p: ExperimentPlan):
         self.db.execute(
