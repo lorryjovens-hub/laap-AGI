@@ -21,7 +21,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Mathematical Research OS",version="3.0.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="3.1.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -77,6 +77,48 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             "measured_deltas": [],
             "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
         }
+
+    @app.post("/api/v1/scholars")
+    async def register_scholar(scholar:dict):
+        from ..scholar import ScholarProfile, ScholarRole
+        roles=tuple(ScholarRole(x) for x in scholar.get("roles",["researcher"]))
+        return research_store.save_scholar(ScholarProfile(
+            scholar["scholar_id"], scholar["name"], scholar.get("affiliation",""),
+            tuple(scholar.get("fields",[])), roles, scholar.get("agent_id")
+        )).__dict__
+
+    @app.post("/api/v1/scholars/manuscripts")
+    async def create_manuscript(manuscript:dict):
+        from ..scholar import Manuscript
+        m=Manuscript(manuscript["manuscript_id"], manuscript["title"], manuscript["abstract"],
+                     manuscript.get("sections",{}), tuple(manuscript.get("evidence_ids",[])),
+                     authors=tuple(manuscript.get("authors",[])), keywords=tuple(manuscript.get("keywords",[])))
+        return research_store.save_manuscript(m).__dict__
+
+    @app.post("/api/v1/scholars/manuscripts/{manuscript_id}/advance")
+    async def advance_manuscript(manuscript_id:str, target:str):
+        try:
+            return research_store.advance_manuscript(manuscript_id,target).__dict__
+        except (KeyError,ValueError) as exc:
+            raise HTTPException(status_code=400,detail=str(exc))
+
+    @app.get("/api/v1/scholars/manuscripts/{manuscript_id}/latex")
+    async def manuscript_latex(manuscript_id:str):
+        from ..scholar import Manuscript, Formula, ManuscriptStatus
+        m=research_store.scholar.manuscripts.get(manuscript_id)
+        if not m: raise HTTPException(status_code=404,detail="manuscript not found")
+        return {"manuscript_id":manuscript_id,"latex":research_store.scholar.publication.render_latex(m),
+                "package_digest":research_store.scholar.publication.package_digest(m)}
+
+    @app.post("/api/v1/scholars/impact")
+    async def assess_research_impact(payload:dict):
+        result=research_store.scholar.impact.assess(payload["discovery_id"],
+            novelty=payload.get("novelty",0), evidence_strength=payload.get("evidence_strength",0),
+            reproducibility=payload.get("reproducibility",0), theoretical_relevance=payload.get("theoretical_relevance",0),
+            algorithmic_relevance=payload.get("algorithmic_relevance",0),
+            affected_fields=payload.get("affected_fields",[]), risks=payload.get("risks",[]))
+        directions=research_store.scholar.impact.directions(result)
+        return {"assessment":result.__dict__,"directions":[{"title":x[0],"priority":x[1],"rationale":x[2],"falsifier":x[3],"expected_impact":x[4]} for x in directions]}
 
     @app.post("/api/v1/research/actions")
     async def create_research_action(node_id:str, action:str, payload:dict|None=None, idempotency_key:str|None=None):
