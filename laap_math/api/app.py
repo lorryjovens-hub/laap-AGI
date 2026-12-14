@@ -13,16 +13,18 @@ from ..runtime.models import RuntimeStage
 from ..runtime.jobs import JobStatus
 from ..runtime.agents import project_agent_presence
 from ..multimodal import OutputModality
+from laap.multimodal_runtime.gateway import DigitalLifeDuplexGateway
 
 def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None, arena: GlobalResearchArena | None = None, live: LiveResearchFeed | None = None, sponsorships: SponsorshipLedger | None = None, awards: AwardRegistry | None = None, autonomous: AutonomousResearchEngine | None = None, research_store: ResearchStore | None = None):
     try:
-        from fastapi import FastAPI, HTTPException, Query
+        from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
         from fastapi.middleware.cors import CORSMiddleware
     except ImportError as exc:
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Mathematical Research OS",version="4.1.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Digital Life + Mathematical Research OS",version="4.2.0",docs_url="/docs",redoc_url="/redoc")
+    duplex_gateway = DigitalLifeDuplexGateway(research_store)
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -78,6 +80,37 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             "measured_deltas": [],
             "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
         }
+
+    @app.get("/api/v1/client/capabilities")
+    async def client_capabilities():
+        return {"version":"laap.client.v1","transport":{"websocket":True,"semantic_events":True,"raw_media_transport":False},"input":["text","microphone","camera","screen","touch","sensor","system"],"output":["text","speech","animation","image","video","ui","audio","structured"],"compiled_ir":["ui","motion","audio","scene"],"duplex":{"interrupt":True,"backpressure":True}}
+
+    @app.websocket("/api/v1/life/{life_id}/duplex")
+    async def life_duplex(websocket: WebSocket, life_id: str):
+        await websocket.accept()
+        session = await duplex_gateway.connect(life_id)
+        sender_task = None
+        try:
+            import asyncio
+            async def sender():
+                while session.state.value != "closed":
+                    event = await session.next_event()
+                    await websocket.send_json(event)
+            sender_task = asyncio.create_task(sender())
+            while True:
+                message = await websocket.receive_json()
+                if message.get("event") == "interrupt":
+                    await session.interrupt(message.get("reason", "user"))
+                    continue
+                if message.get("event") == "close":
+                    break
+                await duplex_gateway.handle_input(life_id, session, message)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            await duplex_gateway.disconnect(session)
+            if sender_task:
+                sender_task.cancel()
 
     @app.get("/api/v1/multimodal/capabilities")
     async def multimodal_capabilities():
