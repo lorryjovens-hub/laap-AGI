@@ -21,7 +21,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Mathematical Research OS",version="3.2.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="3.3.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -77,6 +77,33 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             "measured_deltas": [],
             "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
         }
+
+    @app.post("/api/v1/life")
+    async def create_digital_life(payload:dict):
+        return research_store.create_digital_life(payload["life_id"]).status()
+
+    @app.get("/api/v1/life/{life_id}")
+    async def digital_life_status(life_id:str):
+        life=research_store.get_digital_life(life_id)
+        if not life: raise HTTPException(status_code=404,detail="digital life not found")
+        return life.status()
+
+    @app.post("/api/v1/life/{life_id}/signals")
+    async def ingest_life_signal(life_id:str,payload:dict):
+        try: return research_store.ingest_life_signal(life_id,payload)
+        except (KeyError,ValueError) as exc: raise HTTPException(status_code=400,detail=str(exc))
+
+    @app.post("/api/v1/life/{life_id}/goal")
+    async def set_life_goal(life_id:str,payload:dict):
+        life=research_store.get_digital_life(life_id)
+        if not life: raise HTTPException(status_code=404,detail="digital life not found")
+        life.set_goal(payload["goal"]); return life.status()
+
+    @app.post("/api/v1/life/{life_id}/deliberate")
+    async def deliberate_life(life_id:str):
+        life=research_store.get_digital_life(life_id)
+        if not life: raise HTTPException(status_code=404,detail="digital life not found")
+        intent=life.deliberate(); return intent.__dict__ if intent else {"intent":None}
 
     @app.post("/api/v1/evidence/kernel/v2/certify")
     async def certify_evidence_v2(evidence:dict):
