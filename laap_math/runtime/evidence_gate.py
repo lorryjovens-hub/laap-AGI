@@ -27,7 +27,8 @@ class EvidenceVerificationGate:
         sandbox=evidence.get("sandbox") or {}
         if sandbox.get("network_enabled") is True: reasons.append("network execution is forbidden")
         if sandbox.get("production_mutation") is True: reasons.append("production mutation is forbidden")
-        status=str(evidence.get("status","")).lower()\n        if str(evidence.get("verification_mode","")).lower() == "reference": reasons.append("reference execution cannot produce scientific evidence")
+        status=str(evidence.get("status","")).lower()
+        if str(evidence.get("verification_mode","")).lower() == "reference": reasons.append("reference execution cannot produce scientific evidence")
         verified=status in {"kernel_verified","verified","succeeded"}
         reproducible=bool(evidence.get("proof_hash") or evidence.get("seed_scores") or evidence.get("environment_hash") or evidence.get("environment"))
         if not reproducible: reasons.append("missing reproducibility anchor")
