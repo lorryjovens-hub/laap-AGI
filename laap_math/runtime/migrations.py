@@ -51,7 +51,7 @@ class MigrationRunner:
             Migration(224, "scientific_discovery_runtime", (root / "schema_v224.sql").read_text()),
             Migration(225, "scientific_discovery_dispatch", (root / "schema_v225.sql").read_text()),
             Migration(226, "scientific_execution_fabric", (root / "schema_v226.sql").read_text()),
-            Migration(222, "multidisciplinary_exploration", (root / "schema_v222.sql").read_text()),
+            Migration(227, "end_to_end_discovery_cycles", (root / "schema_v227.sql").read_text()),
         ]
         applied = self.applied()
         for migration in migrations:
