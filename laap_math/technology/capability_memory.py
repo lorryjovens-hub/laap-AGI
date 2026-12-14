@@ -1,6 +1,5 @@
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Iterable
 from .models import CapabilityDelta
 
 @dataclass(frozen=True)
@@ -28,10 +27,20 @@ class CapabilityMemory:
         return tuple(s for s in self.snapshots if s.system == system)
 
     def from_delta(self, delta: CapabilityDelta, system: str) -> CapabilitySnapshot:
-        snapshot = CapabilitySnapshot(
+        return self.record(CapabilitySnapshot(
             snapshot_id=f"capability:{len(self.snapshots)+1}",
             system=system,
             metrics={delta.metric: delta.candidate_score},
             source_cycle=delta.benchmark_id,
-        )
-        return self.record(snapshot)
+        ))
+
+    def apply_delta(self, system: str, delta: CapabilityDelta) -> CapabilitySnapshot:
+        previous = self.latest(system)
+        metrics = dict(previous.metrics) if previous else {}
+        metrics[delta.metric] = delta.candidate_score
+        return self.record(CapabilitySnapshot(
+            snapshot_id=f"capability:{len(self.snapshots)+1}",
+            system=system,
+            metrics=metrics,
+            source_cycle=delta.benchmark_id,
+        ))
