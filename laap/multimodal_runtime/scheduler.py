@@ -157,15 +157,24 @@ class StreamingCognitiveScheduler:
             incoming = ScheduledChunk(chunk, priority, now_ms, aligned)
 
             if len(self._items) >= self.max_queue:
-                video_index = next(
-                    (i for i, item in enumerate(self._items)
-                     if item.priority == StreamPriority.VIDEO),
-                    None,
-                )
-                if video_index is not None and priority != StreamPriority.VIDEO:
-                    del self._items[video_index]
-                    self.metrics.evicted_video += 1
-                    self.metrics.dropped_video += 1
+                candidates = [
+                    (item.priority, item.enqueued_at_ms, index)
+                    for index, item in enumerate(self._items)
+                    if item.priority > priority
+                    or (priority == StreamPriority.VIDEO and item.priority == StreamPriority.VIDEO)
+                ]
+                if candidates:
+                    # Evict the lowest-priority (and then oldest) queued item.
+                    evicted_priority, _, evicted_index = max(
+                        candidates, key=lambda candidate: (candidate[0], -candidate[1])
+                    )
+                    del self._items[evicted_index]
+                    if evicted_priority == StreamPriority.VIDEO:
+                        self.metrics.evicted_video += 1
+                        self.metrics.dropped_video += 1
+                    elif evicted_priority == StreamPriority.BULK:
+                        self.metrics.evicted_bulk += 1
+                        self.metrics.dropped_bulk += 1
                 elif priority == StreamPriority.VIDEO:
                     self.metrics.dropped_video += 1
                     self._last_sequence[chunk.stream_id] = chunk.sequence
