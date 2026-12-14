@@ -336,6 +336,14 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             awards.nominate(a); return a.__dict__
         except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
 
+    @app.get("/api/v1/mug/universe")
+    async def mug_universe(limit:int=Query(240,ge=1,le=1000)):
+        if mug is None: raise HTTPException(status_code=503,detail="MUG is not configured")
+        nodes=sorted(mug.nodes.values(),key=lambda n:n.node_id)[:limit]
+        node_ids={n.node_id for n in nodes}
+        edges=[e for e in mug.edges if e.source in node_ids and e.target in node_ids][:limit*3]
+        return {"nodes":[{"node_id":n.node_id,"kind":n.kind.value,"label":n.label,"canonical_id":n.canonical_id,"status":n.status,"revision":n.revision} for n in nodes],"edges":[{"source":e.source,"target":e.target,"kind":e.kind.value,"weight":e.weight,"revision":e.revision} for e in edges]}
+
     @app.get("/api/v1/mug/snapshot")
     async def mug_snapshot(graph_revision:str="live"):
         if mug is None: raise HTTPException(status_code=503,detail="MUG is not configured")
