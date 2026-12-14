@@ -17,7 +17,8 @@ from ..science_brain import ResearchMemory, MemoryItem, CapabilityCausalGraph, H
 from ..digital_life import DigitalResearchLife, SensorySignal, SignalType
 from ..digital_life.persistence import LifePersistence
 from ..multimodal import OutputModality, OutputRequest, MultimodalOutputRouter, OutputPolicy, TextRenderer, SpeechRenderer, ImageRenderer, VideoRenderer, UIStateRenderer, StructuredRenderer
-from ..exploration import ExplorationEngine, MultidisciplinaryPlanner, Domain, ResearchMethod, ResearchQuestion, ExplorationPlan, ExplorationResult\nfrom laap.scientific_runtime import ScientificExecutionFabric, DeterministicExecutor, ExecutionKind, ResearchWorkerFabric
+from ..exploration import ExplorationEngine, MultidisciplinaryPlanner, Domain, ResearchMethod, ResearchQuestion, ExplorationPlan, ExplorationResult
+from laap.scientific_runtime import ScientificExecutionFabric, DeterministicExecutor, ExecutionKind, ResearchWorkerFabric
 
 
 class ResearchStore:
