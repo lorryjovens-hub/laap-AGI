@@ -12,6 +12,7 @@ from ..research.persistence import ResearchStore
 from ..runtime.models import RuntimeStage
 from ..runtime.jobs import JobStatus
 from ..runtime.agents import project_agent_presence
+from ..multimodal import OutputModality
 
 def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None, arena: GlobalResearchArena | None = None, live: LiveResearchFeed | None = None, sponsorships: SponsorshipLedger | None = None, awards: AwardRegistry | None = None, autonomous: AutonomousResearchEngine | None = None, research_store: ResearchStore | None = None):
     try:
@@ -77,6 +78,27 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             "measured_deltas": [],
             "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
         }
+
+    @app.post("/api/v1/life/{life_id}/output")
+    async def life_multimodal_output(life_id: str, payload: dict):
+        try:
+            return research_store.create_multimodal_output(
+                life_id,
+                payload.get("content", ""),
+                payload.get("modalities", ["text"]),
+                locale=payload.get("locale", "zh-CN"),
+                voice=payload.get("voice"),
+                style=payload.get("style"),
+                target=payload.get("target", "user"),
+                metadata=payload.get("metadata"),
+                request_id=payload.get("request_id"),
+            )
+        except (ValueError, PermissionError, LookupError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/v1/life/{life_id}/output")
+    async def life_multimodal_output_history(life_id: str, limit: int = Query(50, ge=1, le=200)):
+        return {"outputs": research_store.multimodal_output_history(life_id, limit)}
 
     @app.post("/api/v1/life")
     async def create_digital_life(payload:dict):
