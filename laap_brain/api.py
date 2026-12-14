@@ -586,9 +586,9 @@ async def handle_duplex(request):
 
             modality = body.get("modality")
             payload = body.get("payload")
-            metadata = body.get("metadata") or {}
+            metadata = body.get("metadata", {})
             sequence = body.get("sequence")
-            if modality not in _DUPLEX_MODALITIES or not isinstance(metadata, dict):
+            if not isinstance(modality, str) or modality not in _DUPLEX_MODALITIES or not isinstance(metadata, dict):
                 await send_event({"event": "error", "payload": {"code": "invalid_input_contract"}})
                 continue
             if modality in {"camera", "screen"} and (
@@ -607,10 +607,13 @@ async def handle_duplex(request):
                 ).encode("utf-8")
                 if len(encoded) > 64 * 1024:
                     raise ValueError("semantic input exceeds 64 KiB")
+                timestamp_ms = body.get("timestamp_ms", int(time.time() * 1000))
+                if isinstance(timestamp_ms, bool) or not isinstance(timestamp_ms, int) or timestamp_ms < 0:
+                    raise ValueError("timestamp_ms must be a non-negative integer")
                 chunk = StreamChunk(
                     stream_id=f"{session_id}:{modality}",
                     sequence=sequence,
-                    timestamp_ms=int(float(body.get("timestamp_ms", time.time() * 1000))),
+                    timestamp_ms=timestamp_ms,
                     payload=encoded,
                     metadata={"modality": modality},
                 )
