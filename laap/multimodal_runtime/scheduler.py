@@ -88,10 +88,10 @@ class MediaClockAligner:
 class StreamingCognitiveScheduler:
     """Bounded, cancellation-aware scheduler for realtime semantic/media chunks.
 
-    Control and interactive traffic preempt bulk traffic. When capacity is
-    exhausted, stale video is evicted before audio/control. If the queue only
-    contains non-droppable traffic, producers wait for capacity instead of
-    silently discarding it.
+    Control and interactive traffic preempt lower-priority traffic. Bulk work
+    is evicted first; stale video is replaced by newer video frames. If the
+    queue only contains equal- or higher-priority traffic, producers wait for
+    capacity instead of silently discarding protected chunks.
     """
 
     max_queue: int = 256
