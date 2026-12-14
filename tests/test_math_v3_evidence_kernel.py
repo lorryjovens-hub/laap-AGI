@@ -3,6 +3,7 @@ from laap_math.runtime.migrations import MigrationRunner
 from laap_math.runtime.artifacts import ContentAddressedArtifactStore
 from laap_math.runtime.event_store import EventStore
 from laap_math.runtime.evidence_kernel import EvidenceKernel
+from laap_math.runtime.models import RuntimeStage
 from laap_math.runtime.capability_ledger import CapabilityLedger
 
 def test_evidence_kernel_binds_artifact_and_trace(tmp_path):
@@ -11,8 +12,8 @@ def test_evidence_kernel_binds_artifact_and_trace(tmp_path):
     MigrationRunner(db).upgrade()
     artifacts=ContentAddressedArtifactStore(db,str(tmp_path))
     events=EventStore(db)
-    from laap_math.runtime.models import ResearchEvent, RuntimeStage
-    event=ResearchEvent("e1","research.evidence","evidence","n1",{"ok":True},"2026-12-14T00:00:00+00:00","t1")
+    from laap_math.runtime.models import ResearchEvent
+    event=ResearchEvent("e1","research.evidence",RuntimeStage.EVIDENCE,"n1",{"ok":True},"2026-12-14T00:00:00+00:00","t1")
     events.append(event)
     artifact=artifacts.put_bytes(b"proof",{"source":"test"})
     evidence={"evidence_id":"ev1","artifact_id":artifact.artifact_id,"trace_id":"t1",
