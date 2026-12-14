@@ -23,7 +23,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Digital Life + Mathematical Research OS",version="4.2.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Digital Life + Scientific Exploration OS",version="5.0.0",docs_url="/docs",redoc_url="/redoc")
     duplex_gateway = DigitalLifeDuplexGateway(research_store)
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
@@ -49,6 +49,11 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         engine.propose("app:proof-router","insight:formal-proof-search","AI proof router","Rank proof-search branches using verified structural heuristics","verified proof rate",0.20)
         engine.propose("app:complexity-scheduler","insight:complexity-structure","research scheduler","Route experiments using complexity-aware budgets","verified result / compute",0.12)
         return {"insights":insight_catalog(engine),"applications":application_catalog(engine),"stages":["discovery","mechanism","algorithm","benchmark","prototype","deployment"]}
+    @app.get("/api/v1/media/capabilities")
+    async def media_capabilities():
+        from laap.multimodal_runtime import MediaFabric, MediaTelemetry
+        return {"fabric":MediaFabric().capabilities(),"telemetry":MediaTelemetry().snapshot()}
+
     @app.get("/api/v1/exploration/domains")
     async def exploration_domains():
         from ..exploration import all_profiles
