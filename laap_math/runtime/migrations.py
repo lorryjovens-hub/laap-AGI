@@ -42,6 +42,7 @@ class MigrationRunner:
             Migration(215, "evidence_capability_core", (root / "schema_v215.sql").read_text()),
             Migration(216, "scholar_publication_ecosystem", (root / "schema_v216.sql").read_text()),
             Migration(217, "scientific_cognition_core", (root / "schema_v217.sql").read_text()),
+            Migration(218, "digital_research_life", (root / "schema_v218.sql").read_text()),
         ]
         applied = self.applied()
         for migration in migrations:
