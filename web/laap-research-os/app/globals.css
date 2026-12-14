@@ -175,3 +175,21 @@ button{color:inherit}
 @media(max-width:900px){.agentGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.agentGrid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.agentOrb.active i{animation:none}}
+
+
+/* V2.13 semantic motion engine */
+.motionToast{position:fixed;z-index:60;top:82px;right:22px;display:flex;align-items:center;gap:11px;min-width:250px;max-width:360px;padding:11px 13px;border-radius:15px;box-shadow:0 20px 55px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.1);pointer-events:none}
+.motionToast>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.motionToast b{font-size:10px;color:#e2f3fa;letter-spacing:.04em}
+.motionToast small{font-size:8px;color:#657783;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.semanticOrb{position:relative;width:25px;height:25px;flex:0 0 25px;display:grid;place-items:center;border-radius:50%;border:1px solid rgba(145,228,255,.16);background:rgba(145,228,255,.035)}
+.semanticOrb i{width:7px;height:7px;border-radius:50%;background:#b7edff;box-shadow:0 0 16px rgba(145,228,255,.7)}
+.semanticOrb:before{content:"";position:absolute;inset:-5px;border:1px solid rgba(145,228,255,.12);border-radius:50%;animation:semanticRing 1.8s ease-out infinite}
+.semanticOrb.formal i,.semanticOrb.evidence i{background:#a5eac0;box-shadow:0 0 16px rgba(140,235,188,.65)}
+.semanticOrb.experiment i,.semanticOrb.technology i{background:#b9c9ff;box-shadow:0 0 16px rgba(157,176,255,.55)}
+.semanticOrb.rsi i{background:#e0c5ff;box-shadow:0 0 16px rgba(196,150,255,.6)}
+.motionPulse{margin-left:auto;width:4px;height:28px;border-radius:4px;background:linear-gradient(180deg,transparent,#b7edff,transparent);opacity:.7;animation:motionPulse 1.4s ease-in-out infinite}
+@keyframes semanticRing{0%{transform:scale(.7);opacity:.7}100%{transform:scale(1.5);opacity:0}}
+@keyframes motionPulse{0%,100%{transform:scaleY(.35);opacity:.35}50%{transform:scaleY(1);opacity:1}}
+@media(max-width:700px){.motionToast{top:74px;left:12px;right:12px;min-width:0;max-width:none}}
+@media(prefers-reduced-motion:reduce){.semanticOrb:before,.motionPulse{animation:none}}
