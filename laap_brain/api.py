@@ -518,6 +518,13 @@ async def handle_duplex(request):
     await ws.prepare(request)
     session_id = f"duplex:{uuid.uuid4().hex}"
     scheduler = StreamingCognitiveScheduler(max_queue=128, producer_wait_timeout=1.5)
+    send_lock = asyncio.Lock()
+
+    async def send_event(payload: dict[str, Any]) -> None:
+        async with send_lock:
+            if not ws.closed:
+                await ws.send_json(payload)
+
     streams = {f"{session_id}:{name}" for name in _DUPLEX_MODALITIES}
     await send_event({
         "event": "session.start", "session_id": session_id, "sequence": 0,
@@ -529,7 +536,7 @@ async def handle_duplex(request):
             item = await scheduler.receive()
             if item is None:
                 return
-            await ws.send_json({
+            await send_event({
                 "event": "input.scheduled",
                 "session_id": session_id,
                 "sequence": item.chunk.sequence,
@@ -553,10 +560,10 @@ async def handle_duplex(request):
             try:
                 body = json.loads(message.data)
             except (TypeError, json.JSONDecodeError):
-                await ws.send_json({"event": "error", "payload": {"code": "invalid_json"}})
+                await send_event({"event": "error", "payload": {"code": "invalid_json"}})
                 continue
             if not isinstance(body, dict):
-                await ws.send_json({"event": "error", "payload": {"code": "invalid_envelope"}})
+                await send_event({"event": "error", "payload": {"code": "invalid_envelope"}})
                 continue
 
             event = body.get("event")
@@ -566,13 +573,13 @@ async def handle_duplex(request):
                 for stream_id in streams:
                     await scheduler.cancel_stream(stream_id)
                     await scheduler.reset_stream(stream_id)
-                await ws.send_json({
+                await send_event({
                     "event": "interrupt", "session_id": session_id,
                     "timestamp": time.time(), "payload": {"reason": str(body.get("reason", "user"))[:128]},
                 })
                 continue
             if event != "input":
-                await ws.send_json({"event": "error", "payload": {"code": "unsupported_event"}})
+                await send_event({"event": "error", "payload": {"code": "unsupported_event"}})
                 continue
 
             modality = body.get("modality")
@@ -580,13 +587,13 @@ async def handle_duplex(request):
             metadata = body.get("metadata") or {}
             sequence = body.get("sequence")
             if modality not in _DUPLEX_MODALITIES or not isinstance(metadata, dict):
-                await ws.send_json({"event": "error", "payload": {"code": "invalid_input_contract"}})
+                await send_event({"event": "error", "payload": {"code": "invalid_input_contract"}})
                 continue
             if modality in {"camera", "screen"} and (
                 not isinstance(payload, dict) or metadata.get("semantic") is not True
                 or _contains_raw_media(payload)
             ):
-                await ws.send_json({
+                await send_event({
                     "event": "error",
                     "payload": {"code": "raw_media_not_allowed_on_semantic_duplex"},
                 })
@@ -609,12 +616,12 @@ async def handle_duplex(request):
                     chunk, priority=_duplex_priority(modality),
                 )
                 if not accepted:
-                    await ws.send_json({
+                    await send_event({
                         "event": "input.dropped", "session_id": session_id,
                         "sequence": sequence, "payload": {"modality": modality},
                     })
             except (TypeError, ValueError, OverflowError, TimeoutError) as exc:
-                await ws.send_json({
+                await send_event({
                     "event": "error", "session_id": session_id,
                     "payload": {"code": "input_rejected", "message": str(exc)[:256]},
                 })
