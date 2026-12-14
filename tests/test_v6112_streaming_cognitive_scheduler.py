@@ -33,12 +33,12 @@ class TestStreamingCognitiveScheduler(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await scheduler.receive()).chunk.stream_id, "audio")
         self.assertEqual((await scheduler.receive()).chunk.stream_id, "video")
 
-    async def test_video_is_evicted_before_control_when_queue_is_full(self):
+    async def test_evicts_bulk_before_video_when_control_needs_capacity(self):
         scheduler = StreamingCognitiveScheduler(max_queue=2)
         await scheduler.submit(chunk("video", 0), priority=StreamPriority.VIDEO, received_at_ms=1_000)
         await scheduler.submit(chunk("bulk", 0), priority=StreamPriority.BULK, received_at_ms=1_000)
         await scheduler.submit(chunk("control", 0), priority=StreamPriority.CONTROL, received_at_ms=1_000)
-        self.assertEqual(scheduler.snapshot()["evicted_video"], 1)
+        self.assertEqual(scheduler.snapshot()["evicted_bulk"], 1)
         self.assertEqual(scheduler.queue_depth, 2)
         self.assertEqual((await scheduler.receive()).chunk.stream_id, "control")
 
