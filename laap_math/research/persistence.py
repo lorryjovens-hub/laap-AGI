@@ -15,6 +15,7 @@ from ..runtime.capability_ledger import CapabilityLedger
 from ..scholar import ScholarResearchSystem, ScholarProfile, Manuscript, ManuscriptStatus
 from ..science_brain import ResearchMemory, MemoryItem, CapabilityCausalGraph, HypothesisEngine, ResearchSwarmCoordinator, MathematicalUniverse, EvidenceKernel2
 from ..digital_life import DigitalResearchLife, SensorySignal, SignalType
+from ..digital_life.persistence import LifePersistence
 
 
 class ResearchStore:
@@ -39,6 +40,7 @@ class ResearchStore:
         self.universe = MathematicalUniverse()
         self.evidence_kernel_2 = EvidenceKernel2()
         self.digital_lives = {}
+        self.life_persistence = LifePersistence(self.db)
         self.action_orchestrator = ResearchActionOrchestrator(
             self.jobs, self.emit, record_gate=self.record_evidence_decision
         )
@@ -258,6 +260,94 @@ class ResearchStore:
     def get_digital_life(self, life_id):
         return self.digital_lives.get(life_id)
 
+
+    def load_digital_life(self, life_id):
+        """Reconstruct a fresh digital life from durable state."""
+        row = self.db.execute(
+            "SELECT life_id FROM mug_digital_lives WHERE life_id=?",
+            (life_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        life = DigitalResearchLife(life_id)
+        self.life_persistence.hydrate(life)
+        self.digital_lives[life_id] = life
+        return life
+
+
+    def persist_life_state(self, life):
+        state = life.state
+        self.db.execute(
+            "UPDATE mug_digital_lives SET phase=?, state_json=?, goal=?, world_snapshot_json=?, "
+            "state_version=state_version+1, updated_at=CURRENT_TIMESTAMP WHERE life_id=?",
+            (state.phase.value, json.dumps(state.__dict__, default=str), state.active_goal,
+             json.dumps(life.world.snapshot()), life.life_id),
+        )
+        self.db.commit()
+
+    def _persist_life_event(self, life, event):
+        import hashlib
+        previous = self.db.execute(
+            "SELECT event_hash FROM mug_life_runtime_events WHERE life_id=? ORDER BY sequence DESC LIMIT 1",
+            (life.life_id,),
+        ).fetchone()
+        parent = previous["event_hash"] if previous else "GENESIS"
+        body = {"event_id": event.event_id, "life_id": life.life_id, "phase": event.phase.value,
+                "event_type": event.event_type, "payload": event.payload,
+                "occurred_at": event.timestamp, "parent": parent}
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+        self.db.execute(
+            "INSERT OR IGNORE INTO mug_life_runtime_events "
+            "(event_id,life_id,phase,event_type,payload_json,occurred_at,parent_hash,event_hash) VALUES (?,?,?,?,?,?,?,?)",
+            (event.event_id, life.life_id, event.phase.value, event.event_type,
+             json.dumps(event.payload, sort_keys=True, default=str), event.timestamp,
+             None if parent == "GENESIS" else parent, digest),
+        )
+        self.db.commit()
+        return digest
+
+    def verify_life_trace(self, life_id):
+        import hashlib
+        rows = self.db.execute("SELECT * FROM mug_life_runtime_events WHERE life_id=? ORDER BY sequence", (life_id,)).fetchall()
+        previous = "GENESIS"
+        failures = []
+        for row in rows:
+            body = {"event_id": row["event_id"], "life_id": row["life_id"], "phase": row["phase"],
+                    "event_type": row["event_type"], "payload": json.loads(row["payload_json"]),
+                    "occurred_at": row["occurred_at"], "parent": row["parent_hash"] or "GENESIS"}
+            digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+            if digest != row["event_hash"] or (row["parent_hash"] or "GENESIS") != previous:
+                failures.append(row["event_id"])
+            previous = row["event_hash"]
+        return {"life_id": life_id, "verified": not failures, "events": len(rows), "failures": failures}
+
+    def run_cognitive_cycle(self, life_id, execute=False):
+        life = self.load_digital_life(life_id)
+        if life is None:
+            raise KeyError(f"digital life not found: {life_id}")
+        cycle = life.cognitive_cycle()
+        life._event("cognitive_cycle", {"cycle_id": cycle.cycle_id, "authority": cycle.authority.__dict__, "intent": cycle.intent})
+        self._persist_life_event(life, life.events[-1])
+        execution = None
+        if execute and cycle.authority.allowed and cycle.intent:
+            action = {"plan_research": "research", "request_experiment": "benchmark",
+                      "request_proof": "prove"}.get(cycle.intent.get("action"))
+            if action:
+                execution = self.create_research_action(
+                    cycle.life_id, action, {"goal": cycle.goal, "cycle_id": cycle.cycle_id}
+                )
+        self.db.execute(
+            "INSERT OR REPLACE INTO mug_life_cycles "
+            "(cycle_id,life_id,cycle,phase,goal,intent_json,authority_json,reflection_json,execution_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (cycle.cycle_id, cycle.life_id, life.state.cycle, cycle.phase, cycle.goal,
+             json.dumps(cycle.intent), json.dumps(cycle.authority.__dict__),
+             json.dumps(cycle.reflection), json.dumps(execution)),
+        )
+        self.persist_life_state(life)
+        self.db.commit()
+        return {**cycle.__dict__, "authority": cycle.authority.__dict__, "execution": execution}
+
     def ingest_life_signal(self, life_id, payload):
         life=self.digital_lives.get(life_id) or self.create_digital_life(life_id)
         signal=SensorySignal(payload["signal_id"],payload.get("source","system"),SignalType(payload.get("type","observation")),
@@ -268,6 +358,7 @@ class ResearchStore:
         for event in life.events[-1:]:
             self.db.execute("INSERT OR REPLACE INTO mug_life_events(event_id,life_id,phase,event_type,payload_json) VALUES (?,?,?,?,?)",
                 (event.event_id,life_id,event.phase.value,event.event_type,json.dumps(event.payload)))
+            self._persist_life_event(life, event)
         self.db.execute("UPDATE mug_digital_lives SET phase=?,state_json=?,goal=?,world_snapshot_json=?,updated_at=CURRENT_TIMESTAMP WHERE life_id=?",
             (life.state.phase.value,json.dumps(life.state.__dict__,default=str),life.state.active_goal,json.dumps(life.world.snapshot()),life_id))
         self.db.commit(); return life.status()

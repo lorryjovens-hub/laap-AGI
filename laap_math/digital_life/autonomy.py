@@ -9,4 +9,4 @@ class AutonomyController:
         action="plan_research" if state.drives.curiosity >= .5 else "observe"
         risk=.1 if action in self.SAFE_ACTIONS else 1.
         return ActionIntent(f"intent:{state.cycle}",action,goal,
-                            "maximize research progress while preserving evidence and safety gates",.7,risk,True)
+                            "maximize research progress while preserving evidence and safety gates",.7,risk,False)
