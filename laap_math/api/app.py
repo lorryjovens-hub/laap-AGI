@@ -22,7 +22,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Mathematical Research OS",version="3.3.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="4.1.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -78,6 +78,10 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             "measured_deltas": [],
             "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
         }
+
+    @app.get("/api/v1/multimodal/capabilities")
+    async def multimodal_capabilities():
+        return research_store.multimodal.capabilities()
 
     @app.post("/api/v1/life/{life_id}/output")
     async def life_multimodal_output(life_id: str, payload: dict):
