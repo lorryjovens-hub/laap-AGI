@@ -460,7 +460,8 @@ async def handle_root(request):
         "version": "1.0.0",
         "endpoints": {
             "/": "This info",
-            "/v1/models": "List available models",\n            "/v1/duplex": "Bounded semantic duplex transport (WebSocket; no tool execution)",
+            "/v1/models": "List available models",
+            "/v1/duplex": "Bounded semantic duplex transport (WebSocket; no tool execution)",
             "/v1/chat/completions": "Chat completions (OpenAI-compatible)",
             "/v1/cognitive_state": "Get PSI cognitive state",
             "/v1/recall_memory": "Recall LAAP memories",
