@@ -423,6 +423,10 @@ class ResearchStore:
             "VALUES (?,?,?,?,?,?,?)",
             (life_id, cycle_id, goal_id, question_id, parent_cycle_id, depth, result.status),
         )
+        if parent_cycle_id:
+            self.link_discovery_cycles(
+                parent_cycle_id, cycle_id, depth=depth
+            )
         life._event("scientific_discovery_started", {
             "cycle_id": cycle_id, "question_id": question_id,
             "goal_id": goal_id, "hypothesis_ids": list(result.hypothesis_ids),
@@ -525,6 +529,7 @@ class ResearchStore:
         statuses = {str(r["status"]) for r in rows}
         status = "completed" if statuses and statuses.issubset({"succeeded"}) else ("evidence_ready" if {"failed","dead_letter"} & statuses else "running")
         self.db.execute("UPDATE mug_scientific_discovery_cycles SET status=?,updated_at=CURRENT_TIMESTAMP WHERE cycle_id=?", (status, cycle_id))
+        self.db.execute("UPDATE mug_life_discovery_cycles SET status=? WHERE cycle_id=?", (status, cycle_id))
         self.db.commit()
 
     def execute_next_research_action(self, worker_id="local-research-worker"):
