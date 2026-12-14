@@ -1,5 +1,7 @@
 from __future__ import annotations
+
 import json
+import uuid
 from .models import ExperimentPlan, ResearchRun
 from ..runtime import EventStore, UnifiedResearchRuntime
 from ..runtime.models import RuntimeStage
@@ -11,7 +13,7 @@ from ..runtime.action_orchestrator import ResearchActionOrchestrator
 
 
 class ResearchStore:
-    """Durable research repository and V2.12 production control-plane facade."""
+    """Durable research repository and V2.14 production control-plane facade."""
 
     def __init__(self, path="data/mug_research.db"):
         self.repository = SQLiteResearchRepository(path)
@@ -22,7 +24,9 @@ class ResearchStore:
         self.jobs = ResearchJobQueue(self.db)
         self.artifacts = ContentAddressedArtifactStore(self.db)
         self.metrics = MetricsRegistry()
-        self.action_orchestrator = ResearchActionOrchestrator(self.jobs, self.emit)
+        self.action_orchestrator = ResearchActionOrchestrator(
+            self.jobs, self.emit, record_gate=self.record_evidence_decision
+        )
 
     def save_plan(self, p: ExperimentPlan):
         self.db.execute(
@@ -32,7 +36,6 @@ class ResearchStore:
              json.dumps(p.constraints)),
         )
         self.db.commit()
-        self.metrics.jobs_enqueued += 0
         self.emit("research.plan.created", RuntimeStage.EXPERIMENT, p.experiment_id,
                   {"problem_id": p.problem_id, "hypothesis_id": p.hypothesis_id, "benchmark_id": p.benchmark_id})
         return p
@@ -70,9 +73,18 @@ class ResearchStore:
         return dict(row)
 
     def record_capability_snapshot(self, snapshot_id, node_id, benchmark_id, metric, baseline_score, candidate_score, absolute_delta, relative_delta, confidence, evidence_refs=(), trace_id=None):
-        self.db.execute("INSERT OR REPLACE INTO mug_capability_snapshots (snapshot_id,node_id,benchmark_id,metric,baseline_score,candidate_score,absolute_delta,relative_delta,confidence,evidence_refs_json,trace_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (snapshot_id,node_id,benchmark_id,metric,baseline_score,candidate_score,absolute_delta,relative_delta,confidence,json.dumps(list(evidence_refs)),trace_id))
+        self.db.execute(
+            """INSERT OR REPLACE INTO mug_capability_snapshots
+            (snapshot_id,node_id,benchmark_id,metric,baseline_score,candidate_score,absolute_delta,
+             relative_delta,confidence,evidence_refs_json,trace_id)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (snapshot_id,node_id,benchmark_id,metric,baseline_score,candidate_score,absolute_delta,
+             relative_delta,confidence,json.dumps(list(evidence_refs)),trace_id),
+        )
         self.db.commit()
-        self.emit("capability.snapshot.recorded", RuntimeStage.EVIDENCE, snapshot_id, {"node_id":node_id,"benchmark_id":benchmark_id,"relative_delta":relative_delta,"confidence":confidence}, trace_id)
+        self.emit("capability.snapshot.recorded", RuntimeStage.EVIDENCE, snapshot_id,
+                  {"node_id":node_id,"benchmark_id":benchmark_id,"relative_delta":relative_delta,"confidence":confidence},
+                  trace_id)
         return snapshot_id
 
     def capability_history(self, node_id=None, limit=50):
@@ -83,7 +95,12 @@ class ResearchStore:
         return [dict(x) for x in rows]
 
     def record_provenance(self, provenance_id, node_id, stage, subject_id, event_id=None, trace_id=None, artifact_id=None, evidence_digest=None, metadata=None):
-        self.db.execute("INSERT OR REPLACE INTO mug_research_provenance (provenance_id,node_id,stage,subject_id,event_id,trace_id,artifact_id,evidence_digest,metadata_json) VALUES (?,?,?,?,?,?,?,?,?)",(provenance_id,node_id,stage,subject_id,event_id,trace_id,artifact_id,evidence_digest,json.dumps(metadata or {})))
+        self.db.execute(
+            """INSERT OR REPLACE INTO mug_research_provenance
+            (provenance_id,node_id,stage,subject_id,event_id,trace_id,artifact_id,evidence_digest,metadata_json)
+            VALUES (?,?,?,?,?,?,?,?,?)""",
+            (provenance_id,node_id,stage,subject_id,event_id,trace_id,artifact_id,evidence_digest,json.dumps(metadata or {})),
+        )
         self.db.commit()
         return provenance_id
 
@@ -94,19 +111,51 @@ class ResearchStore:
             rows=self.db.execute("SELECT * FROM mug_research_provenance ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
         return [dict(x) for x in rows]
 
+    def record_evidence_decision(self, evidence_id, job_id, decision, evidence_digest, reasons=(), trace_id=None):
+        decision_id = f"decision:{uuid.uuid4().hex}"
+        self.db.execute(
+            """INSERT INTO mug_evidence_decisions
+            (decision_id,evidence_id,job_id,decision,evidence_digest,reasons_json,trace_id)
+            VALUES (?,?,?,?,?,?,?)""",
+            (decision_id,evidence_id,job_id,decision,evidence_digest,json.dumps(list(reasons)),trace_id),
+        )
+        self.db.commit()
+        return decision_id
+
+    def evidence_decisions(self, evidence_id=None, limit=100):
+        if evidence_id:
+            rows=self.db.execute(
+                "SELECT * FROM mug_evidence_decisions WHERE evidence_id=? ORDER BY created_at DESC LIMIT ?",
+                (evidence_id,limit),
+            ).fetchall()
+        else:
+            rows=self.db.execute(
+                "SELECT * FROM mug_evidence_decisions ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        result=[]
+        for row in rows:
+            item=dict(row)
+            item["reasons"]=json.loads(item.pop("reasons_json","[]"))
+            result.append(item)
+        return result
+
     def create_research_action(self, node_id, action, payload=None, idempotency_key=None):
-        """Create an auditable research action and queue it for isolated execution."""
-        import uuid
         payload = dict(payload or {})
         payload.update({"node_id": node_id, "action": action})
         key = idempotency_key or f"action:{node_id}:{action}:{uuid.uuid4().hex}"
         job = self.jobs.enqueue(f"node:{node_id}:{action}", payload, key)
         trace_id = payload.get("trace_id") or f"trace:{uuid.uuid4().hex}"
-        self.emit("research.action.requested", RuntimeStage.EXPERIMENT, node_id, {"action":action,"job_id":job.job_id}, trace_id)
+        self.emit("research.action.requested", RuntimeStage.EXPERIMENT, node_id,
+                  {"action":action,"job_id":job.job_id}, trace_id)
         return {"job_id":job.job_id,"trace_id":trace_id,"action":action,"node_id":node_id,"status":job.status.value}
 
     def execute_next_research_action(self, worker_id="local-research-worker"):
         result = self.action_orchestrator.execute_next(worker_id)
+        return result.__dict__ if result else None
+
+    async def execute_domain_action(self, job_id, worker_id="local-research-worker"):
+        result = await self.action_orchestrator.execute_domain_job(job_id, worker_id)
         return result.__dict__ if result else None
 
     async def execute_next_domain_action(self, worker_id="local-research-worker"):
