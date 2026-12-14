@@ -542,7 +542,10 @@ async def handle_duplex(request):
     async def send_event(payload: dict[str, Any]) -> None:
         async with send_lock:
             if not ws.closed:
-                await ws.send_json(payload)
+                try:
+                    await ws.send_json(payload)
+                except (ConnectionResetError, RuntimeError):
+                    return
 
     streams = {f"{session_id}:{name}" for name in _DUPLEX_MODALITIES}
     await send_event({
