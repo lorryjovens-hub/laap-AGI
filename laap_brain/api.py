@@ -519,7 +519,7 @@ async def handle_duplex(request):
     session_id = f"duplex:{uuid.uuid4().hex}"
     scheduler = StreamingCognitiveScheduler(max_queue=128, producer_wait_timeout=1.5)
     streams = {f"{session_id}:{name}" for name in _DUPLEX_MODALITIES}
-    await ws.send_json({
+    await send_event({
         "event": "session.start", "session_id": session_id, "sequence": 0,
         "timestamp": time.time(), "payload": {"transport": "websocket", "scheduler": "v1"},
     })
