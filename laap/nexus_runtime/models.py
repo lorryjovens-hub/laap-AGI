@@ -13,6 +13,8 @@ class TrajectoryStage(str, Enum):
     WORLD_STATE = "world_state"
     PREDICTION = "prediction"
     DECISION = "decision"
+    RESEARCH = "research"
+    VERIFICATION = "verification"
     REFLECTION = "reflection"
     MEMORY_COMMIT = "memory_commit"
 
