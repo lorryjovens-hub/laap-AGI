@@ -601,4 +601,12 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         if intelligence is None: raise HTTPException(status_code=503,detail="graph intelligence is not configured")
         try: return {"canonical_id":canonical_id,"depth":depth,"edges":intelligence.graph_service.neighborhood(canonical_id,depth)}
         except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
+    @app.post("/api/v1/life/{life_id}/cognitive-cycle")
+    async def life_cognitive_cycle(life_id: str):
+        life = research_store.digital_lives.get(life_id)
+        if life is None:
+            raise HTTPException(status_code=404, detail="digital life not found")
+        cycle = life.cognitive_cycle()
+        return {"cycle": cycle.__dict__, "authority": cycle.authority.__dict__}
+
     return app
