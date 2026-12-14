@@ -41,6 +41,9 @@ class MultimodalOutputRouter:
     def register(self, renderer: OutputRenderer) -> None:
         self.renderers[renderer.modality] = renderer
 
+    def capabilities(self) -> dict[str, dict[str, object]]:
+        return {modality.value: {"registered": modality in self.renderers, "status": "ready" if modality in self.renderers else "unavailable", "provider": getattr(self.renderers.get(modality), "provider", None)} for modality in OutputModality}
+
     def render(self, request: OutputRequest) -> OutputEnvelope:
         self.policy.validate(request)
         missing = [m.value for m in request.modalities if m not in self.renderers]
