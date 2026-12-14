@@ -31,6 +31,7 @@ from laap_brain.config import BRAIN_DIR, STATE_DIR, LAAP_ROOT
 from laap_brain.integrator import HermesIntegrator, IntegrationConfig, CognitiveState
 from laap.multimodal_runtime.scheduler import StreamPriority, StreamingCognitiveScheduler
 from laap.multimodal_runtime.streaming import StreamChunk
+from laap.multimodal_runtime.cognitive_consumer import RealtimeCognitiveConsumer
 
 logger = logging.getLogger("laap.api")
 
@@ -553,24 +554,64 @@ async def handle_duplex(request):
         "timestamp": time.time(), "payload": {"transport": "websocket", "scheduler": "v1"},
     })
 
+    cognitive_runtime = request.app.get("nexus_runtime")
+    cognitive_consumer = RealtimeCognitiveConsumer(cognitive_runtime) if cognitive_runtime is not None else None
+
     async def dispatch():
         while True:
             item = await scheduler.receive()
             if item is None:
                 return
+            modality = item.chunk.metadata.get("modality", "unknown")
             await send_event({
                 "event": "input.scheduled",
                 "session_id": session_id,
                 "sequence": item.chunk.sequence,
                 "timestamp": time.time(),
                 "payload": {
-                    "modality": item.chunk.metadata.get("modality", "unknown"),
+                    "modality": modality,
                     "priority": item.priority.name.lower(),
                     "aligned_timestamp_ms": item.aligned_timestamp_ms,
                     "payload_bytes": len(item.chunk.payload),
                     "source_sequence": item.chunk.sequence,
                 },
             })
+            if cognitive_consumer is not None:
+                try:
+                    result = await asyncio.to_thread(
+                        cognitive_consumer.consume,
+                        session_id=session_id,
+                        sequence=item.chunk.sequence,
+                        modality=modality,
+                        encoded=item.chunk.payload,
+                    )
+                    await send_event({
+                        "event": "cognitive.state",
+                        "session_id": session_id,
+                        "sequence": item.chunk.sequence,
+                        "timestamp": time.time(),
+                        "payload": {
+                            "world_version": result.world_version,
+                            "observation_applied": result.observation_applied,
+                            "world": result.world,
+                        },
+                    })
+                    await send_event({
+                        "event": "decision.proposed",
+                        "session_id": session_id,
+                        "sequence": item.chunk.sequence,
+                        "timestamp": time.time(),
+                        "payload": result.decision,
+                    })
+                except Exception as exc:
+                    logger.exception("Realtime NEXUS consumer failed")
+                    await send_event({
+                        "event": "cognitive.error",
+                        "session_id": session_id,
+                        "sequence": item.chunk.sequence,
+                        "timestamp": time.time(),
+                        "payload": {"code": "cognitive_consumer_failed", "message": str(exc)[:256]},
+                    })
 
     worker = asyncio.create_task(dispatch(), name=f"laap-duplex-dispatch:{session_id}")
     try:
@@ -663,9 +704,10 @@ async def handle_duplex(request):
 \n\n# ── 启动 ─────────────────────────────────────────────────────
 
 
-def create_app() -> web.Application:
-    """创建 LAAP Brain API 应用。"""
+def create_app(nexus_runtime=None) -> web.Application:
+    """创建 LAAP Brain API；注入 UnifiedNexusRuntime 后启用实时认知闭环。"""
     app = web.Application()
+    app["nexus_runtime"] = nexus_runtime
     app.router.add_get("/", handle_root)
     app.router.add_get("/health", handle_health)
     app.router.add_get("/v1/duplex", handle_duplex)
