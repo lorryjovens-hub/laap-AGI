@@ -3,7 +3,7 @@
 import {useEffect,useMemo,useState} from "react";
 import {AnimatePresence,motion,useReducedMotion} from "motion/react";
 import type {LucideIcon} from "lucide-react";
-import {Activity,ArrowRight,ArrowUpRight,BadgeCheck,BrainCircuit,Boxes,CheckCircle2,Compass,Database,FlaskConical,Globe2,Network,Search,ShieldCheck,Sparkles,Gauge,Workflow,Zap} from "lucide-react";
+import {Activity,ArrowRight,ArrowUpRight,BadgeCheck,BrainCircuit,Boxes,CheckCircle2,Compass,Database,FlaskConical,Globe2,Network,Search,ShieldCheck,Sparkles,Gauge,Workflow,Zap,Volume2,Image as ImageIcon,Video,PanelTop,FileJson} from "lucide-react";
 
 type Dashboard={entities:{total:number;by_type:Record<string,number>;by_status:Record<string,number>};edges:number;memory_items:number};
 type Hit={entity_id:string;name:string;entity_type:string;status:string;score:number;reason:string};
@@ -59,12 +59,19 @@ export default function Home(){
  const [runs,setRuns]=useState<any[]>([]);
  const [runtime,setRuntime]=useState<RuntimeState|null>(null);
  const [commandOpen,setCommandOpen]=useState(false);
+ const [outputModalities,setOutputModalities]=useState<string[]>(["text"]);
+ const [outputStatus,setOutputStatus]=useState<string|null>(null);
+ const [outputCapabilities,setOutputCapabilities]=useState<Record<string,{registered:boolean;status:string}>>({});
+ const [outputResult,setOutputResult]=useState<any>(null);
+ const toggleOutput=(modality:string)=>setOutputModalities(v=>v.includes(modality)?v.filter(x=>x!==modality):[...v,modality]);
+ const createMultimodalOutput=async()=>{if(!outputModalities.length){setOutputStatus("select at least one modality");return;}setOutputStatus("preparing");setOutputResult(null);try{const r=await fetch("/api/v1/life/living-research/output",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({content:q||"LAAP research status and current mathematical research trajectory",modalities:outputModalities,style:"premium-scientific",locale:"zh-CN"})});if(!r.ok)throw new Error("output failed");setOutputResult(await r.json());setOutputStatus("prepared")}catch{setOutputStatus("error")}};
  useEffect(()=>{
   const onKey=(e:KeyboardEvent)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();setCommandOpen(v=>!v)}if(e.key==="Escape")setCommandOpen(false)};
   window.addEventListener("keydown",onKey);
   return()=>window.removeEventListener("keydown",onKey);
  },[]);
  useEffect(()=>{
+  fetch("/api/v1/multimodal/capabilities").then(r=>r.ok?r.json():null).then(x=>x&&setOutputCapabilities(x)).catch(()=>{});
   fetch("/api/v1/dashboard").then(r=>r.ok?r.json():null).then(x=>x&&setData(x)).catch(()=>{});
   fetch("/api/v1/applications").then(r=>r.ok?r.json():null).then(x=>x&&setApps(x.applications||[])).catch(()=>{});
   fetch("/api/v1/research/autonomous/status").then(r=>r.ok?r.json():null).then(x=>x&&setResearch(x)).catch(()=>{});
@@ -106,6 +113,17 @@ export default function Home(){
     <div className="logo-caption"><span>LAAP</span><small>Living Agent Application Protocol</small></div>
    </div>
   </motion.section>
+
+  <Reveal>
+   <section className="panel glass multimodalPanel">
+    <SectionHead eyebrow="LAAP V4.1 · MULTIMODAL OUTPUT" title="One cognition, many ways to express it." text="Text, speech, image, video, structured data and spatial UI are routed through one auditable output contract." icon={Sparkles} pill={outputStatus||"ready"}/>
+    <div className="outputComposer">
+      <div className="outputModes">{[["text","Text",FileJson],["speech","Speech",Volume2],["image","Image",ImageIcon],["video","Video",Video],["ui_state","Spatial UI",PanelTop]].map(([id,label,Icon])=><button key={id as string} className={outputModalities.includes(id as string)?"outputMode active":"outputMode"} onClick={()=>toggleOutput(id as string)}><Icon size={15}/><span>{label}</span><small>{outputCapabilities[id as string]?.status||"adapter"}</small></button>)}</div>
+      <div className="outputComposerBottom"><div><span className="tag">OUTPUT SOURCE</span><p>{q||"Current LAAP research state"}</p></div><button className="textButton" onClick={createMultimodalOutput}>Prepare output <ArrowUpRight size={15}/></button></div>
+      {outputResult&&<div className="outputResult"><div><b>{outputResult.artifacts?.length||0} artifacts prepared</b><small>{outputResult.digest}</small></div>{outputResult.artifacts?.map((a:any)=><span key={a.artifact_id}>{a.modality.toUpperCase()} · {a.status}</span>)}</div>}
+    </div>
+   </section>
+  </Reveal>
 
   <section className="mission-grid">
    <Reveal><MissionCard n="01" icon={Sparkles} eyebrow="VISION · 愿景" title="让数学成为下一代智能与科学发现的可计算基础设施。" body="把分散的数学知识、形式证明、研究经验与实验能力组织成一个可检索、可验证、可推演、可执行的数学宇宙，让 AI 从回答数学问题走向持续进行数学研究。"/></Reveal>
