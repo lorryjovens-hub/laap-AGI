@@ -25,12 +25,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build pinned Lean + Mathlib verification image
+      - name: Install pinned Lean toolchain
         working-directory: formal/lean
-        run: docker build --pull -t laap-lean-verifier:ci .
+        shell: bash
+        run: |
+          set -euo pipefail
+          LEAN_VERSION="4.36.0"
+          LEAN_SHA256="2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb"
+          curl -fsSL --retry 5 -o /tmp/lean.tar.zst             "https://github.com/leanprover/lean4/releases/download/v${LEAN_VERSION}/lean-${LEAN_VERSION}-linux.tar.zst"
+          echo "${LEAN_SHA256}  /tmp/lean.tar.zst" | sha256sum -c -
+          mkdir -p "$HOME/.local/lean"
+          tar --use-compress-program=unzstd -xf /tmp/lean.tar.zst -C "$HOME/.local/lean"
+          LEAN_ROOT="$HOME/.local/lean/lean-${LEAN_VERSION}"
+          echo "$LEAN_ROOT/bin" >> "$GITHUB_PATH"
+          echo "LEAN_ROOT=$LEAN_ROOT" >> "$GITHUB_ENV"
+      - name: Verify toolchain and mathlib pins
+        working-directory: formal/lean
+        run: |
+          set -euo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v4.36.0"
+          test "$(sha256sum lean-toolchain | cut -d' ' -f1)" = "582a63f8c9f5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a"
+          test "$(sha256sum lake-manifest.json | cut -d' ' -f1)" = "6f42624699a9ffd835f5e1a79544b74877b85de1fe0fc36352305aaf202db49"
+          lean --version
+      - name: Fetch pinned mathlib
+        working-directory: formal/lean
+        run: lake update
       - name: Run kernel smoke theorem
         working-directory: formal/lean
-        run: docker run --rm --network=none laap-lean-verifier:ci LaapFormal.lean
+        run: lake env lean LaapFormal.lean
 
   web:
     runs-on: ubuntu-latest
