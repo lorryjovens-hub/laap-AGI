@@ -48,13 +48,13 @@ class ResearchWorkerFabric:
             stored_id = stored.artifact_id
 
         evidence = {
+            **dict(artifact.evidence),
             "evidence_id": f"evidence:{artifact.digest}",
             "artifact_digest": artifact.digest,
             "artifact_id": stored_id,
             "job_id": job.job_id,
             "domain": str(job.payload.get("domain", kind.value)),
             "status": artifact.status,
-            "reproducibility": dict(artifact.evidence),
             "verification_mode": str(artifact.evidence.get("verification_mode", "reference")),
             "worker_id": worker_id,
             "sandbox": {"network_enabled": False, "production_mutation": False},
