@@ -13,6 +13,7 @@ type RuntimeState={version:string;status:string;components:Record<string,string>
 type RuntimeMetrics={requests:number;jobs_enqueued:number;jobs_succeeded:number;jobs_failed:number;evidence_verified:number;uptime_seconds:number};
 type ResearchJob={job_id:string;experiment_id:string;status:string;attempts:number;max_attempts:number;created_at:string;worker_id?:string|null};
 type ResearchEvent={event_id:string;event_type:string;stage:string;subject_id:string;occurred_at:string;trace_id:string};
+type AgentPresence={agent_id:string;role:string;stage:string;status:string;subject_id:string|null;last_event_at:string|null;trace_id:string|null};
 
 const fallback:Dashboard={entities:{total:1248,by_type:{THEOREM:382,OBJECT:214,STRUCTURE:176,PROBLEM:91},by_status:{VERIFIED:612,OPEN:304,PROPOSED:227,DISPROVED:105}},edges:3842,memory_items:486};
 const modules:{label:string;title:string;desc:string;icon:LucideIcon;visual:string}[]=[
@@ -34,6 +35,7 @@ export default function Home(){
  const [metrics,setMetrics]=useState<RuntimeMetrics|null>(null);
  const [jobs,setJobs]=useState<ResearchJob[]>([]);
  const [events,setEvents]=useState<ResearchEvent[]>([]);
+ const [agents,setAgents]=useState<AgentPresence[]>([]);
  const [hits,setHits]=useState<Hit[]>([]);
  const [selected,setSelected]=useState<Hit|null>(null);
  const [apps,setApps]=useState<AppCandidate[]>([]);
@@ -58,6 +60,7 @@ export default function Home(){
    fetch("/api/v1/research/jobs?limit=8").then(r=>r.ok?r.json():null).then(x=>x&&setJobs(x.jobs||[])).catch(()=>{});
    fetch("/api/v1/runtime/status").then(r=>r.ok?r.json():null).then(x=>x&&setRuntime(x)).catch(()=>{});
    fetch("/api/v1/runtime/events?limit=8").then(r=>r.ok?r.json():null).then(x=>x&&setEvents(x.events||[])).catch(()=>{});
+   fetch("/api/v1/research/agents?limit=100").then(r=>r.ok?r.json():null).then(x=>x&&setAgents(x.agents||[])).catch(()=>{});
   };
   const timer=window.setInterval(refresh,5000);
   return()=>window.clearInterval(timer);
@@ -131,6 +134,12 @@ export default function Home(){
    </section>
   </Reveal>
 
+  <Reveal>
+   <section className="panel glass agentPanel">
+    <SectionHead eyebrow="RESEARCH AGENTS · LIVE PRESENCE" title="A living research team." text="Agent state is projected from the same auditable runtime event stream used by the control plane." icon={BrainCircuit} pill={agents.filter(a=>a.status==="active").length+" active"}/>
+    <div className="agentGrid">{agents.map((a,i)=><motion.article key={a.agent_id} className={"agentCard glass "+a.status} whileHover={reduced?{}:{y:-3}} transition={spring} animate={a.status==="active"&&!reduced?{y:[0,-2,0]}:{}}><div className="agentTop"><span className={"agentOrb "+a.status}><i/></span><span className="tag">{a.stage.toUpperCase()}</span><b>{a.status.toUpperCase()}</b></div><h3>{a.role}</h3><p>{a.subject_id||"Awaiting a research trajectory."}</p><small>{a.trace_id?"TRACE "+a.trace_id:"Standby · awaiting runtime event"}</small></motion.article>)}</div>
+   </section>
+  </Reveal>
   <Reveal>
    <section className="panel glass timelinePanel">
     <SectionHead eyebrow="LIVE RESEARCH TIMELINE" title="The system is thinking in public." text="An auditable stream of discovery, proof, experiment, evidence and runtime state." icon={Activity} pill={events.length+" recent events"}/>
