@@ -49,28 +49,46 @@ class ResearchJobQueue:
         self.db.commit()
         return self.get(job_id)
 
-    def claim(self, worker_id: str, lease_seconds: int = 300) -> ResearchJob | None:
+    def claim(self, worker_id: str, lease_seconds: int = 300, job_id: str | None = None) -> ResearchJob | None:
+        """Claim a queued job, optionally targeting a specific job.
+
+        Exhausted expired leases are persisted as DEAD_LETTER so they cannot
+        starve later queued work.
+        """
         now = datetime.now(timezone.utc)
-        row = self.db.execute(
-            """SELECT * FROM mug_research_jobs
-               WHERE status=? OR (status=? AND lease_expires_at<?)
-               ORDER BY created_at LIMIT 1""",
-            (JobStatus.QUEUED.value, JobStatus.RUNNING.value, now.isoformat()),
-        ).fetchone()
-        if not row:
-            return None
-        attempt = int(row["attempt"]) + 1
-        status = JobStatus.RUNNING.value if attempt <= int(row["max_attempts"]) else JobStatus.DEAD_LETTER.value
-        if status == JobStatus.DEAD_LETTER.value:
-            return self._row(row)
-        expires = (now + timedelta(seconds=lease_seconds)).isoformat()
-        self.db.execute(
-            """UPDATE mug_research_jobs SET status=?,attempt=?,lease_owner=?,lease_expires_at=?,
-               updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
-            (status, attempt, worker_id, expires, row["job_id"]),
-        )
-        self.db.commit()
-        return self.get(row["job_id"])
+        while True:
+            if job_id is not None:
+                row = self.db.execute(
+                    "SELECT * FROM mug_research_jobs WHERE job_id=? AND (status=? OR (status=? AND lease_expires_at<?))",
+                    (job_id, JobStatus.QUEUED.value, JobStatus.RUNNING.value, now.isoformat()),
+                ).fetchone()
+            else:
+                row = self.db.execute(
+                    """SELECT * FROM mug_research_jobs
+                       WHERE status=? OR (status=? AND lease_expires_at<?)
+                       ORDER BY created_at LIMIT 1""",
+                    (JobStatus.QUEUED.value, JobStatus.RUNNING.value, now.isoformat()),
+                ).fetchone()
+            if not row:
+                return None
+            attempt = int(row["attempt"]) + 1
+            if attempt > int(row["max_attempts"]):
+                self.db.execute(
+                    "UPDATE mug_research_jobs SET status=?,lease_owner=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",
+                    (JobStatus.DEAD_LETTER.value, row["job_id"]),
+                )
+                self.db.commit()
+                if job_id is not None:
+                    return self.get(row["job_id"])
+                continue
+            expires = (now + timedelta(seconds=lease_seconds)).isoformat()
+            self.db.execute(
+                """UPDATE mug_research_jobs SET status=?,attempt=?,lease_owner=?,lease_expires_at=?,
+                   updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
+                (JobStatus.RUNNING.value, attempt, worker_id, expires, row["job_id"]),
+            )
+            self.db.commit()
+            return self.get(row["job_id"])
 
     def complete(self, job_id: str, result: dict) -> ResearchJob:
         self.db.execute(
