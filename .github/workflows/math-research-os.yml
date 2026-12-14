@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(cat lean-toolchain)" = "leanprover/lean4:v4.36.0"
-          test "$(sha256sum lean-toolchain | cut -d' ' -f1)" = "582a63f8c9f5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a"
+          test "$(sha256sum lean-toolchain | cut -d' ' -f1)" = "9387b82b68652509fde6b2b4c61210a71fcc4b68b65d02f025414e000d47b567"
           test "$(sha256sum lake-manifest.json | cut -d' ' -f1)" = "6f42624699a9ffd835f5e1a79544b74877b85de1fe0fc36352305aaf202db49"
           lean --version
       - name: Fetch pinned mathlib
