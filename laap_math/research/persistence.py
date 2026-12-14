@@ -10,6 +10,8 @@ from ..runtime.jobs import ResearchJobQueue
 from ..runtime.artifacts import ContentAddressedArtifactStore
 from ..runtime.observability import MetricsRegistry
 from ..runtime.action_orchestrator import ResearchActionOrchestrator
+from ..runtime.evidence_kernel import EvidenceKernel
+from ..runtime.capability_ledger import CapabilityLedger
 
 
 class ResearchStore:
@@ -24,6 +26,8 @@ class ResearchStore:
         self.jobs = ResearchJobQueue(self.db)
         self.artifacts = ContentAddressedArtifactStore(self.db)
         self.metrics = MetricsRegistry()
+        self.evidence_kernel = EvidenceKernel(self.artifacts, self.events)
+        self.capability_ledger = CapabilityLedger(self.db)
         self.action_orchestrator = ResearchActionOrchestrator(
             self.jobs, self.emit, record_gate=self.record_evidence_decision
         )
@@ -164,3 +168,14 @@ class ResearchStore:
 
     def metrics_snapshot(self):
         return self.metrics.snapshot()
+
+
+    def verify_evidence_kernel(self, evidence):
+        return self.evidence_kernel.verify(evidence)
+
+    def append_capability_claim(self, **kwargs):
+        """Capability claims must be backed by an accepted evidence decision."""
+        return self.capability_ledger.append(**kwargs)
+
+    def capability_ledger_history(self, node_id=None, limit=100):
+        return self.capability_ledger.history(node_id, limit)

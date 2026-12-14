@@ -21,7 +21,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.14.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="3.0.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -85,6 +85,15 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         if action not in allowed:
             raise HTTPException(status_code=400,detail={"code":"invalid_action","allowed":sorted(allowed)})
         return research_store.create_research_action(node_id, action, payload, idempotency_key)
+
+    @app.post("/api/v1/evidence/kernel/verify")
+    async def verify_evidence_kernel(evidence:dict):
+        result=research_store.verify_evidence_kernel(evidence)
+        return result.__dict__
+
+    @app.get("/api/v1/capability/ledger")
+    async def capability_ledger(node_id:str|None=None, limit:int=Query(100,ge=1,le=500)):
+        return {"entries":research_store.capability_ledger_history(node_id,limit)}
 
     @app.get("/api/v1/capability/history")
     async def capability_history(node_id:str|None=None, limit:int=Query(50,ge=1,le=200)):
