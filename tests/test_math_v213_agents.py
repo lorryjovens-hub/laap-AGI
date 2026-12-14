@@ -13,3 +13,8 @@ def test_agent_presence_projects_latest_stage_event():
     assert agents["experiment-agent"].subject_id == "exp:2"
     assert agents["evidence-agent"].status == "verified"
     assert agents["formal-agent"].status == "standby"
+
+
+def test_motion_event_mapping_is_stable():
+    from laap_math.runtime.agents import AGENT_ROLES
+    assert any(role[0] == "rsi-agent" and role[2] == "rsi" for role in AGENT_ROLES)
