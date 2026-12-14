@@ -4,7 +4,7 @@
 
 Introduce a bounded, cancellation-aware scheduling primitive for realtime media and semantic event streams. The scheduler is a reusable runtime primitive; this increment does not claim to deploy a WebRTC SFU, media codec pipeline, ASR/TTS provider, or production streaming gateway.
 
-## Scheduling model
+## Duplex transport integration\n\nThe Brain API exposes a WebSocket endpoint at `/v1/duplex`. It accepts bounded semantic input envelopes, schedules them, and emits `input.scheduled` acknowledgements. The NEXUS client now targets this endpoint by default on port 11530; deployments can override it with `NEXT_PUBLIC_LAAP_WS_URL`. The endpoint deliberately does not claim to run a cognition provider or return generated assistant output. Camera/screen payloads on this semantic socket must be structured semantic projections; raw frames are rejected and belong on a separate WebRTC media plane.\n\n## Scheduling model
 
 Priority order (highest first):
 1. CONTROL — interruption, cancellation, session state and safety signals.
