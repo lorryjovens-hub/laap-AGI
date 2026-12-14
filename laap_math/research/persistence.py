@@ -15,6 +15,7 @@ from ..runtime.capability_ledger import CapabilityLedger
 from ..scholar import ScholarResearchSystem, ScholarProfile, Manuscript, ManuscriptStatus
 from ..science_brain import ResearchMemory, MemoryItem, CapabilityCausalGraph, HypothesisEngine, ResearchSwarmCoordinator, MathematicalUniverse, EvidenceKernel2
 from ..digital_life import DigitalResearchLife, SensorySignal, SignalType
+from ..digital_life.cognition import Goal
 from ..digital_life.persistence import LifePersistence
 from ..multimodal import OutputModality, OutputRequest, MultimodalOutputRouter, OutputPolicy, TextRenderer, SpeechRenderer, ImageRenderer, VideoRenderer, UIStateRenderer, StructuredRenderer
 from ..exploration import ExplorationEngine, MultidisciplinaryPlanner, Domain, ResearchMethod, ResearchQuestion, ExplorationPlan, ExplorationResult
@@ -357,6 +358,108 @@ class ResearchStore:
             (cycle_id,),
         ).fetchone()
         return dict(row)
+
+
+    def add_life_goal(self, life_id, title, level=1, parent_id=None, priority=0.5):
+        life = self.digital_lives.get(life_id) or self.load_digital_life(life_id)
+        if life is None:
+            life = self.create_digital_life(life_id)
+        if not 0.0 <= float(priority) <= 1.0:
+            raise ValueError("goal priority must be between 0 and 1")
+        goal_id = f"goal:{uuid.uuid4().hex}"
+        goal = Goal(goal_id, str(title), int(level), parent_id, float(priority), "active")
+        life.add_goal(goal)
+        self.db.execute(
+            "INSERT INTO mug_life_goals(goal_id,life_id,title,level,parent_id,priority,status) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (goal.goal_id, life_id, goal.title, goal.level, goal.parent_id, goal.priority, goal.status),
+        )
+        life.set_goal(goal_id)
+        self.persist_life_state(life)
+        self.db.commit()
+        return goal.__dict__
+
+    def run_life_research_cycle(self, life_id, parent_cycle_id=None, max_depth=3):
+        life = self.digital_lives.get(life_id) or self.load_digital_life(life_id)
+        if life is None:
+            raise KeyError(f"digital life not found: {life_id}")
+        active_goal = life.goals.top()
+        goal_id = active_goal.goal_id if active_goal else life.state.active_goal
+        if not goal_id:
+            raise ValueError("digital life needs an active research goal before starting discovery")
+        goal = active_goal.title if active_goal else str(goal_id)
+        depth = 0
+        if parent_cycle_id:
+            parent = self.db.execute(
+                "SELECT depth FROM mug_life_discovery_cycles WHERE life_id=? AND cycle_id=?",
+                (life_id, parent_cycle_id),
+            ).fetchone()
+            if parent is None:
+                raise ValueError("parent discovery cycle does not exist for this life")
+            depth = int(parent["depth"]) + 1
+        if depth >= max_depth:
+            raise ValueError("digital life discovery depth budget exhausted")
+        cycle_id = f"life-cycle:{uuid.uuid4().hex}"
+        question_id = f"life-question:{uuid.uuid4().hex}"
+        signals = list(life.perception.buffer)[-12:]
+        observations = [
+            f"{signal.type.value}: {json.dumps(signal.content, ensure_ascii=False, sort_keys=True, default=str)}"
+            for signal in signals
+        ]
+        if not observations:
+            observations = [f"Current goal: {goal}", "No external observation has been ingested yet."]
+        reflection = life.reflect()
+        gaps = [
+            f"investigate: {question}" for question in reflection.get("questions", [])
+        ][:4]
+        gaps.append(f"identify measurable progress toward goal: {goal}")
+        result = self.discovery_cycle.start(
+            cycle_id, question_id, f"Life goal: {goal}",
+            observations, gaps, domains=[],
+        )
+        self.db.execute(
+            "INSERT INTO mug_life_discovery_cycles"
+            "(life_id,cycle_id,goal_id,question_id,parent_cycle_id,depth,status) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (life_id, cycle_id, goal_id, question_id, parent_cycle_id, depth, result.status),
+        )
+        life._event("scientific_discovery_started", {
+            "cycle_id": cycle_id, "question_id": question_id,
+            "goal_id": goal_id, "hypothesis_ids": list(result.hypothesis_ids),
+            "job_ids": list(result.job_ids), "depth": depth,
+        })
+        event = life.events[-1]
+        self.db.execute(
+            "INSERT OR IGNORE INTO mug_life_events(event_id,life_id,phase,event_type,payload_json) "
+            "VALUES (?,?,?,?,?)",
+            (event.event_id, life_id, event.phase.value, event.event_type,
+             json.dumps(event.payload, sort_keys=True, default=str)),
+        )
+        self._persist_life_event(life, event)
+        reflection_id = f"reflection:{uuid.uuid4().hex}"
+        self.db.execute(
+            "INSERT INTO mug_life_reflection_records(reflection_id,life_id,cycle_id,reflection_json) "
+            "VALUES (?,?,?,?)",
+            (reflection_id, life_id, cycle_id, json.dumps(reflection, sort_keys=True, default=str)),
+        )
+        self.persist_life_state(life)
+        self.db.commit()
+        return {
+            "life_id": life_id, "cycle_id": result.cycle_id,
+            "question_id": result.question_id,
+            "hypothesis_ids": list(result.hypothesis_ids),
+            "job_ids": list(result.job_ids), "status": result.status,
+            "parent_cycle_id": parent_cycle_id, "depth": depth,
+            "reflection_id": reflection_id,
+        }
+
+    def life_discovery_history(self, life_id, limit=50):
+        limit = max(1, min(int(limit), 200))
+        rows = self.db.execute(
+            "SELECT * FROM mug_life_discovery_cycles WHERE life_id=? "
+            "ORDER BY created_at DESC LIMIT ?", (life_id, limit)
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def execute_scientific_job(self, job_id, worker_id="scientific-reference-worker"):
         """Execute through the unified worker fabric and require Evidence Kernel verification."""
