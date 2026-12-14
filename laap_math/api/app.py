@@ -93,6 +93,18 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             row["evidence_refs"]=json.loads(row.pop("evidence_refs_json","[]"))
         return {"snapshots":rows}
 
+    @app.post("/api/v1/research/actions/{job_id}/execute")
+    async def execute_research_action(job_id:str, worker_id:str="local-research-worker"):
+        row=research_store.db.execute("SELECT status FROM mug_research_jobs WHERE job_id=?",(job_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404,detail="research job not found")
+        if row["status"] not in {JobStatus.QUEUED.value,JobStatus.RUNNING.value}:
+            raise HTTPException(status_code=409,detail="research job is not executable")
+        result=research_store.execute_next_research_action(worker_id)
+        if result is None or result.get("job_id") != job_id:
+            raise HTTPException(status_code=409,detail="job was not claimed")
+        return result
+
     @app.get("/api/v1/research/provenance")
     async def research_provenance(node_id:str|None=None, limit:int=Query(100,ge=1,le=500)):
         rows=research_store.provenance_history(node_id,limit)
