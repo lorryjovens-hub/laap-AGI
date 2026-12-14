@@ -11,6 +11,7 @@ from ..research import AutonomousResearchEngine
 from ..research.persistence import ResearchStore
 from ..runtime.models import RuntimeStage
 from ..runtime.jobs import JobStatus
+from ..runtime.agents import project_agent_presence
 
 def create_app(service: ResearchAPIService, intelligence=None, execution: ResearchExecutionService | None = None, mug=None, world=None, discovery=None, swarm: ResearchSwarm | None = None, arena: GlobalResearchArena | None = None, live: LiveResearchFeed | None = None, sponsorships: SponsorshipLedger | None = None, awards: AwardRegistry | None = None, autonomous: AutonomousResearchEngine | None = None, research_store: ResearchStore | None = None):
     try:
@@ -20,7 +21,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Mathematical Research OS",version="2.12.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="2.13.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -110,6 +111,18 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             return claimed.__dict__
         except KeyError:
             raise HTTPException(status_code=404,detail="research job not found")
+
+    @app.get("/api/v1/research/agents")
+    async def research_agents(limit:int=Query(100,ge=1,le=500)):
+        events = research_store.events.recent(limit)
+        from ..runtime.models import ResearchEvent
+        projected = []
+        for row in events:
+            try:
+                projected.append(ResearchEvent(row["event_id"],row["event_type"],RuntimeStage(row["stage"]),row["subject_id"],json.loads(row["payload_json"]),row["occurred_at"],row["trace_id"],row.get("parent_event_id")))
+            except (KeyError,ValueError,json.JSONDecodeError):
+                continue
+        return {"agents":[a.__dict__ for a in project_agent_presence(projected)]}
 
     @app.get("/api/v1/runtime/events")
     async def runtime_events(limit:int=Query(50,ge=1,le=200)):
