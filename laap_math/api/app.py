@@ -356,7 +356,17 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         related_nodes=[mug.nodes[x] for x in related_ids if x in mug.nodes]
         events=research_store.events.recent(event_limit)
         related_events=[e for e in events if e.get("subject_id")==node_id or e.get("subject_id")==getattr(node,"canonical_id",None)]
-        return {"node":{"node_id":node.node_id,"kind":node.kind.value,"label":node.label,"canonical_id":node.canonical_id,"status":node.status,"revision":node.revision},"relations":{"nodes":[{"node_id":n.node_id,"kind":n.kind.value,"label":n.label,"canonical_id":n.canonical_id,"status":n.status,"revision":n.revision} for n in related_nodes],"edges":[{"source":e.source,"target":e.target,"kind":e.kind.value,"weight":e.weight,"revision":e.revision} for e in related_edges]},"research":{"events":related_events,"agents":[a.__dict__ for a in project_agent_presence(events) if a.subject_id in {node_id,getattr(node,"canonical_id",None)}]}}
+        agent_rows=[a.__dict__ for a in project_agent_presence(events) if a.subject_id in {node_id,getattr(node,"canonical_id",None)}]
+        verified=sum(1 for e in related_events if "verified" in e.get("event_type","").lower() or e.get("stage")=="evidence")
+        failed=sum(1 for e in related_events if "failed" in e.get("event_type","").lower() or "rejected" in e.get("event_type","").lower())
+        try:
+            catalog=await technology_capability()
+            deltas=catalog.get("measured_deltas",[])
+            best=max((float(x.get("relative_delta",0.0)) for x in deltas),default=None)
+            tech={"hypotheses":0,"benchmarks":0,"measured_deltas":len(deltas),"best_delta":best,"status":catalog.get("status","awaiting_benchmarks")}
+        except Exception:
+            tech={"hypotheses":0,"benchmarks":0,"measured_deltas":0,"best_delta":None,"status":"awaiting_benchmarks"}
+        return {"node":{"node_id":node.node_id,"kind":node.kind.value,"label":node.label,"canonical_id":node.canonical_id,"status":node.status,"revision":node.revision},"relations":{"nodes":[{"node_id":n.node_id,"kind":n.kind.value,"label":n.label,"canonical_id":n.canonical_id,"status":n.status,"revision":n.revision} for n in related_nodes],"edges":[{"source":e.source,"target":e.target,"kind":e.kind.value,"weight":e.weight,"revision":e.revision} for e in related_edges]},"research":{"events":related_events,"agents":agent_rows},"proof":{"formal_status":"Evidence-linked verification state","verified":verified,"failed":failed},"technology":tech}
 
     @app.get("/api/v1/mug/snapshot")
     async def mug_snapshot(graph_revision:str="live"):
