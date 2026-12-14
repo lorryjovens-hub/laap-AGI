@@ -12,6 +12,7 @@ type ResearchState={version:string;engine:string;database:{total:number;accepted
 type RuntimeState={version:string;status:string;components:Record<string,string>;invariants:Record<string,boolean>};
 type RuntimeMetrics={requests:number;jobs_enqueued:number;jobs_succeeded:number;jobs_failed:number;evidence_verified:number;uptime_seconds:number};
 type ResearchJob={job_id:string;experiment_id:string;status:string;attempts:number;max_attempts:number;created_at:string;worker_id?:string|null};
+type ResearchEvent={event_id:string;event_type:string;stage:string;subject_id:string;occurred_at:string;trace_id:string};
 
 const fallback:Dashboard={entities:{total:1248,by_type:{THEOREM:382,OBJECT:214,STRUCTURE:176,PROBLEM:91},by_status:{VERIFIED:612,OPEN:304,PROPOSED:227,DISPROVED:105}},edges:3842,memory_items:486};
 const modules:{label:string;title:string;desc:string;icon:LucideIcon;visual:string}[]=[
@@ -32,6 +33,7 @@ export default function Home(){
  const [q,setQ]=useState("");
  const [metrics,setMetrics]=useState<RuntimeMetrics|null>(null);
  const [jobs,setJobs]=useState<ResearchJob[]>([]);
+ const [events,setEvents]=useState<ResearchEvent[]>([]);
  const [hits,setHits]=useState<Hit[]>([]);
  const [selected,setSelected]=useState<Hit|null>(null);
  const [apps,setApps]=useState<AppCandidate[]>([]);
@@ -55,6 +57,7 @@ export default function Home(){
    fetch("/api/v1/metrics").then(r=>r.ok?r.json():null).then(x=>x&&setMetrics(x)).catch(()=>{});
    fetch("/api/v1/research/jobs?limit=8").then(r=>r.ok?r.json():null).then(x=>x&&setJobs(x.jobs||[])).catch(()=>{});
    fetch("/api/v1/runtime/status").then(r=>r.ok?r.json():null).then(x=>x&&setRuntime(x)).catch(()=>{});
+   fetch("/api/v1/runtime/events?limit=8").then(r=>r.ok?r.json():null).then(x=>x&&setEvents(x.events||[])).catch(()=>{});
   };
   const timer=window.setInterval(refresh,5000);
   return()=>window.clearInterval(timer);
@@ -64,7 +67,7 @@ export default function Home(){
 
  return <main className="shell">
   <header className="topbar glass">
-   <div className="brand"><LaapMark mini/><div><strong>LAAP</strong><span>Mathematical Research OS <em>V2.12</em></span></div></div>
+   <div className="brand"><LaapMark mini/><div><strong>LAAP</strong><span>Mathematical Research OS <em>V2.13</em></span></div></div>
    <div className="topActions"><button className="commandTrigger glass" onClick={()=>setCommandOpen(true)} aria-label="Open command palette"><Search size={14}/><span>Command</span><kbd>⌘K</kbd></button><div className="status"><Activity size={14}/><span>RSI research loop</span><b>READY</b></div></div>
   </header>
 
@@ -128,6 +131,12 @@ export default function Home(){
    </section>
   </Reveal>
 
+  <Reveal>
+   <section className="panel glass timelinePanel">
+    <SectionHead eyebrow="LIVE RESEARCH TIMELINE" title="The system is thinking in public." text="An auditable stream of discovery, proof, experiment, evidence and runtime state." icon={Activity} pill={events.length+" recent events"}/>
+    <div className="timeline">{events.length?events.map((e,i)=><motion.div className="timelineItem" key={e.event_id} initial={reduced?false:{opacity:0,x:-8}} animate={{opacity:1,x:0}} transition={{delay:i*.035}}><span className="timelineRail"><i/></span><div className="timelineBody"><div><b>{e.event_type.replaceAll("."," · ").toUpperCase()}</b><span>{new Date(e.occurred_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})}</span></div><p>{e.subject_id}</p><small>{e.stage.toUpperCase()} · TRACE {e.trace_id}</small></div></motion.div>):<div className="jobEmpty"><Activity size={15}/>No runtime events yet · research stream is standing by</div>}</div>
+   </section>
+  </Reveal>
   <Reveal>
    <section className="panel glass">
     <SectionHead eyebrow="V2.12 · PRODUCTION CONTROL PLANE" title="Jobs · Artifacts · Observability" text="Idempotent research jobs, content-addressed evidence and runtime metrics form the production boundary." icon={ShieldCheck} pill="production primitives"/>
