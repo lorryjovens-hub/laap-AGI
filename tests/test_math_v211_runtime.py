@@ -21,3 +21,13 @@ def test_event_log_is_hash_linked():
     assert events[1]["parent_event_id"] is None
     assert events[1]["parent_hash"] == d1
     assert store.verify_trace("trace:1")["verified"]
+
+
+def test_recent_event_feed_returns_newest_events():
+    store=EventStore(sqlite3.connect(":memory:"))
+    runtime=UnifiedResearchRuntime(store)
+    runtime.emit("research.started",RuntimeStage.EXPERIMENT,"exp:1",{},trace_id="trace:1")
+    runtime.emit("research.verified",RuntimeStage.EVIDENCE,"exp:1",{"verified":True},trace_id="trace:1")
+    events=store.recent(1)
+    assert len(events)==1
+    assert events[0]["event_type"]=="research.verified"
