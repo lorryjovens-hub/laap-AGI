@@ -1,0 +1,48 @@
+from __future__ import annotations
+from dataclasses import dataclass
+from math import isfinite, sqrt
+from statistics import mean, stdev
+
+@dataclass(frozen=True)
+class StatisticalVerification:
+    sample_count:int
+    baseline_mean:float
+    candidate_mean:float
+    absolute_delta:float
+    relative_delta:float
+    paired_mean_delta:float
+    paired_stddev:float
+    standard_error:float
+    ci95_low:float
+    ci95_high:float
+    effect_size:float
+    stable:bool
+    significant:bool
+    reasons:tuple[str,...]
+
+class StatisticalVerifier:
+    """Deterministic paired-sample checks for benchmark evidence."""
+    def verify(self, baseline:tuple[float,...], candidate:tuple[float,...], min_samples:int=3) -> StatisticalVerification:
+        reasons=[]
+        if len(baseline)!=len(candidate): reasons.append("baseline/candidate sample counts differ")
+        n=min(len(baseline),len(candidate))
+        if n<min_samples: reasons.append(f"insufficient samples: {n} < {min_samples}")
+        if any(not isfinite(x) for x in (*baseline,*candidate)): reasons.append("non-finite benchmark score")
+        if n:
+            diffs=tuple(candidate[i]-baseline[i] for i in range(n))
+            dmean=mean(diffs)
+            sd=stdev(diffs) if n>1 else 0.0
+            se=sd/sqrt(n) if n else 0.0
+            margin=1.96*se
+            ci_low,ci_high=dmean-margin,dmean+margin
+            bm,cm=mean(baseline[:n]),mean(candidate[:n])
+            denom=sd if sd>0 else 0.0
+            effect=dmean/denom if denom else (float("inf") if dmean>0 else 0.0)
+            stable=(all(isfinite(x) for x in diffs) and (sd==0 or abs(sd)<=max(abs(dmean),1e-12)*2))
+            significant=(ci_low>0 or ci_high<0) and n>=min_samples
+        else:
+            bm=cm=dmean=sd=se=ci_low=ci_high=effect=0.0; stable=significant=False
+        return StatisticalVerification(n,bm,cm,cm-bm,(cm-bm)/bm if bm else 0.0,dmean,sd,se,ci_low,ci_high,effect,stable,significant,tuple(reasons))
+
+    def accepted(self, result:StatisticalVerification)->bool:
+        return not result.reasons and result.significant and result.stable
