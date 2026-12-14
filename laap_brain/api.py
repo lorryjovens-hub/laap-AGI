@@ -664,13 +664,24 @@ async def handle_duplex(request):
             if not isinstance(modality, str) or modality not in _DUPLEX_MODALITIES or not isinstance(metadata, dict):
                 await send_event({"event": "error", "payload": {"code": "invalid_input_contract"}})
                 continue
-            if modality in {"camera", "screen"} and (
+            if modality in {"camera", "screen", "sensor"} and (
                 metadata.get("semantic") is not True
                 or not _is_semantic_media_projection(payload)
             ):
                 await send_event({
                     "event": "error",
                     "payload": {"code": "raw_media_not_allowed_on_semantic_duplex"},
+                })
+                continue
+            if modality == "microphone" and (
+                metadata.get("semantic") is not True
+                or not isinstance(payload, dict)
+                or not isinstance(payload.get("text", payload.get("transcript")), str)
+                or _contains_raw_media(payload)
+            ):
+                await send_event({
+                    "event": "error",
+                    "payload": {"code": "transcript_required_raw_audio_not_allowed"},
                 })
                 continue
             try:
