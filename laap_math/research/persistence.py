@@ -17,6 +17,7 @@ from ..science_brain import ResearchMemory, MemoryItem, CapabilityCausalGraph, H
 from ..digital_life import DigitalResearchLife, SensorySignal, SignalType
 from ..digital_life.persistence import LifePersistence
 from ..multimodal import OutputModality, OutputRequest, MultimodalOutputRouter, OutputPolicy, TextRenderer, SpeechRenderer, ImageRenderer, VideoRenderer, UIStateRenderer, StructuredRenderer
+from ..exploration import ExplorationEngine, MultidisciplinaryPlanner, Domain, ResearchMethod, ResearchQuestion, ExplorationPlan, ExplorationResult
 
 
 class ResearchStore:
@@ -68,6 +69,47 @@ class ResearchStore:
         else:
             rows = self.db.execute("SELECT * FROM mug_output_requests ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [dict(row) for row in rows]
+
+    def create_exploration_question(self, title, statement, domains, methods, priority=0.5, parent_id=None, metadata=None):
+        engine = ExplorationEngine(MultidisciplinaryPlanner())
+        domain_values = [d if isinstance(d, Domain) else Domain(d) for d in domains]
+        method_values = [m if isinstance(m, ResearchMethod) else ResearchMethod(m) for m in methods]
+        question = engine.create_question(title, statement, domain_values, method_values)
+        question.priority = priority
+        question.parent_id = parent_id
+        question.metadata = metadata or {}
+        self.db.execute("INSERT OR REPLACE INTO mug_exploration_questions VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (question.question_id, question.title, question.statement, json.dumps([d.value for d in question.domains]),
+             json.dumps([m.value for m in question.methods]), question.priority, question.status.value,
+             question.parent_id, json.dumps(question.metadata), __import__("time").time()))
+        self.db.commit()
+        return question
+
+    def plan_exploration(self, question_id):
+        row = self.db.execute("SELECT * FROM mug_exploration_questions WHERE question_id=?", (question_id,)).fetchone()
+        if not row: raise KeyError(question_id)
+        q = ResearchQuestion(row["question_id"], row["title"], row["statement"],
+                             tuple(Domain(x) for x in json.loads(row["domains_json"])),
+                             tuple(ResearchMethod(x) for x in json.loads(row["methods_json"])),
+                             row["priority"], __import__("enum").Enum("Status", {"PROPOSED":"proposed"}).PROPOSED if False else __import__("laap_math.exploration.models", fromlist=["ExplorationStatus"]).ExplorationStatus(row["status"]),
+                             row["parent_id"], json.loads(row["metadata_json"]))
+        plan = ExplorationEngine(MultidisciplinaryPlanner()).plan(q)
+        self.db.execute("INSERT OR REPLACE INTO mug_exploration_plans VALUES (?,?,?,?,?,?,?,?)",
+            (plan.plan_id, plan.question_id, json.dumps(plan.stages), json.dumps(plan.domain_roles),
+             json.dumps(plan.required_evidence), json.dumps(plan.risks), plan.estimated_compute, plan.created_at))
+        self.db.commit()
+        return plan
+
+    def exploration_questions(self, limit=50):
+        rows=self.db.execute("SELECT * FROM mug_exploration_questions ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def exploration_plans(self, question_id=None, limit=50):
+        if question_id:
+            rows=self.db.execute("SELECT * FROM mug_exploration_plans WHERE question_id=? ORDER BY created_at DESC LIMIT ?",(question_id,limit)).fetchall()
+        else:
+            rows=self.db.execute("SELECT * FROM mug_exploration_plans ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
+        return [dict(r) for r in rows]
 
     def save_plan(self, p: ExperimentPlan):
         self.db.execute(
