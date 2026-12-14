@@ -18,7 +18,7 @@ from ..digital_life import DigitalResearchLife, SensorySignal, SignalType
 from ..digital_life.persistence import LifePersistence
 from ..multimodal import OutputModality, OutputRequest, MultimodalOutputRouter, OutputPolicy, TextRenderer, SpeechRenderer, ImageRenderer, VideoRenderer, UIStateRenderer, StructuredRenderer
 from ..exploration import ExplorationEngine, MultidisciplinaryPlanner, Domain, ResearchMethod, ResearchQuestion, ExplorationPlan, ExplorationResult
-from laap.scientific_runtime import (ScientificExecutionFabric, DeterministicExecutor, ExecutionKind, ResearchWorkerFabric, ProductionWorkerRegistry, EndToEndDiscoveryCycle)
+from laap.scientific_runtime import (ScientificExecutionFabric, DeterministicExecutor, ExecutionKind, ResearchWorkerFabric, ProductionWorkerRegistry, EndToEndDiscoveryCycle, AutonomousScientificScheduler)
 
 
 class ResearchStore:
@@ -53,6 +53,7 @@ class ResearchStore:
         })
         self.production_workers = ProductionWorkerRegistry()
         self.discovery_cycle = EndToEndDiscoveryCycle(self)
+        self.autonomous_scheduler = AutonomousScientificScheduler(self)
         self.worker_fabric = ResearchWorkerFabric(self.jobs, self.execution_fabric, self.artifacts)
         self.action_orchestrator = ResearchActionOrchestrator(
             self.jobs, self.emit, record_gate=self.record_evidence_decision
@@ -280,6 +281,40 @@ class ResearchStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def dispatch_scientific_jobs(self, max_jobs=1, worker_id="scientific-auto-worker"):
+        results = self.autonomous_scheduler.dispatch(max_jobs, worker_id)
+        return [item.__dict__ for item in results]
+
+    def record_scientific_learning(self, evidence, decision_id, learning_kind="accepted_evidence"):
+        if not evidence.get("evidence_id") or not decision_id:
+            raise ValueError("accepted learning requires evidence_id and decision_id")
+        learning_id = f"learning:{uuid.uuid4().hex}"
+        content = {"job_id": evidence.get("job_id"), "cycle_id": evidence.get("cycle_id"),
+                   "hypothesis_id": evidence.get("hypothesis_id"), "status": evidence.get("status"),
+                   "kernel_digest": evidence.get("kernel_digest"), "metric": evidence.get("metric")}
+        sql = "INSERT INTO mug_scientific_learning_events (learning_id,job_id,cycle_id,hypothesis_id,evidence_id,decision_id,learning_kind,content_json,evidence_digest,trace_id) VALUES (?,?,?,?,?,?,?,?,?,?)"
+        self.db.execute(sql, (learning_id, evidence.get("job_id"), evidence.get("cycle_id"),
+            evidence.get("hypothesis_id"), evidence["evidence_id"], decision_id, learning_kind,
+            json.dumps(content, sort_keys=True, default=str),
+            evidence.get("kernel_digest") or evidence.get("artifact_digest") or "",
+            evidence.get("trace_id")))
+        self.db.commit()
+        memory_id = f"learning:{learning_id}"
+        self.remember_research(MemoryItem(memory_id=memory_id, kind="evidence",
+            content=json.dumps(content, sort_keys=True, default=str), confidence=1.0,
+            evidence_ids=(evidence["evidence_id"],), tags=("accepted", learning_kind),
+            metadata={"decision_id": decision_id, "trace_id": evidence.get("trace_id")}))
+        return {"learning_id": learning_id, "memory_id": memory_id}
+
+    def scientific_learning(self, cycle_id=None, hypothesis_id=None, limit=100):
+        if cycle_id:
+            rows = self.db.execute("SELECT * FROM mug_scientific_learning_events WHERE cycle_id=? ORDER BY created_at DESC LIMIT ?", (cycle_id, limit)).fetchall()
+        elif hypothesis_id:
+            rows = self.db.execute("SELECT * FROM mug_scientific_learning_events WHERE hypothesis_id=? ORDER BY created_at DESC LIMIT ?", (hypothesis_id, limit)).fetchall()
+        else:
+            rows = self.db.execute("SELECT * FROM mug_scientific_learning_events ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(row) for row in rows]
+
     def execute_scientific_job(self, job_id, worker_id="scientific-reference-worker"):
         """Execute through the unified worker fabric and require Evidence Kernel verification."""
         job = self.jobs.claim(worker_id, job_id=job_id)
@@ -315,6 +350,8 @@ class ResearchStore:
             }
             if kernel.accepted:
                 self.jobs.complete(job_id, enriched)
+                self.record_scientific_learning(enriched, decision_id)
+                self._update_discovery_cycle_after_job(enriched)
                 status = "accepted"
             else:
                 self.jobs.fail(job_id, "evidence kernel rejected: " + ("; ".join(kernel.reasons) or "evidence rejected"))
@@ -324,6 +361,23 @@ class ResearchStore:
         except Exception as exc:
             failed = self.jobs.fail(job_id, str(exc))
             return {"job_id": job_id, "status": failed.status.value, "error": str(exc)}
+
+    def _update_discovery_cycle_after_job(self, evidence):
+        cycle_id = evidence.get("cycle_id")
+        if not cycle_id:
+            return
+        row = self.db.execute("SELECT job_ids_json FROM mug_scientific_discovery_cycles WHERE cycle_id=?", (cycle_id,)).fetchone()
+        if not row:
+            return
+        job_ids = json.loads(row["job_ids_json"])
+        if not job_ids:
+            return
+        placeholders = ",".join("?" for _ in job_ids)
+        rows = self.db.execute(f"SELECT status FROM mug_research_jobs WHERE job_id IN ({placeholders})", tuple(job_ids)).fetchall()
+        statuses = {str(r["status"]) for r in rows}
+        status = "completed" if statuses and statuses.issubset({"succeeded"}) else ("evidence_ready" if {"failed","dead_letter"} & statuses else "running")
+        self.db.execute("UPDATE mug_scientific_discovery_cycles SET status=?,updated_at=CURRENT_TIMESTAMP WHERE cycle_id=?", (status, cycle_id))
+        self.db.commit()
 
     def execute_next_research_action(self, worker_id="local-research-worker"):
         result = self.action_orchestrator.execute_next(worker_id)
