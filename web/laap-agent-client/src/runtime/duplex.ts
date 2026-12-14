@@ -121,8 +121,12 @@ export class DuplexClient {
     this.shouldReconnect = false;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
-    this.ws?.send(JSON.stringify({ event: "close" }));
-    this.ws?.close();
-    this.ws = null;
+    if (this.ws) {
+      if (this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ event: "close" }));
+      }
+      this.ws.close();
+      this.ws = null;
+    }
   }
 }
