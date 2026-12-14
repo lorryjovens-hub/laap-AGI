@@ -7,6 +7,7 @@ from ..runtime.repository import SQLiteResearchRepository
 from ..runtime.jobs import ResearchJobQueue
 from ..runtime.artifacts import ContentAddressedArtifactStore
 from ..runtime.observability import MetricsRegistry
+from ..runtime.action_orchestrator import ResearchActionOrchestrator
 
 
 class ResearchStore:
@@ -21,6 +22,7 @@ class ResearchStore:
         self.jobs = ResearchJobQueue(self.db)
         self.artifacts = ContentAddressedArtifactStore(self.db)
         self.metrics = MetricsRegistry()
+        self.action_orchestrator = ResearchActionOrchestrator(self.jobs, self.emit)
 
     def save_plan(self, p: ExperimentPlan):
         self.db.execute(
@@ -102,6 +104,10 @@ class ResearchStore:
         trace_id = payload.get("trace_id") or f"trace:{uuid.uuid4().hex}"
         self.emit("research.action.requested", RuntimeStage.EXPERIMENT, node_id, {"action":action,"job_id":job.job_id}, trace_id)
         return {"job_id":job.job_id,"trace_id":trace_id,"action":action,"node_id":node_id,"status":job.status.value}
+
+    def execute_next_research_action(self, worker_id="local-research-worker"):
+        result = self.action_orchestrator.execute_next(worker_id)
+        return result.__dict__ if result else None
 
     def metrics_snapshot(self):
         return self.metrics.snapshot()
