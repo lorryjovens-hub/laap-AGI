@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useState} from "react";
 import {AnimatePresence,motion,useReducedMotion} from "motion/react";
 import type {LucideIcon} from "lucide-react";
+import {Search,BadgeCheck,FlaskConical,Gauge,ShieldCheck} from "lucide-react";
 import {Activity,ArrowRight,ArrowUpRight,BadgeCheck,BrainCircuit,Boxes,CheckCircle2,Compass,Database,FlaskConical,Globe2,Network,Search,ShieldCheck,Sparkles,Workflow,Zap} from "lucide-react";
 
 type Dashboard={entities:{total:number;by_type:Record<string,number>;by_status:Record<string,number>};edges:number;memory_items:number};
