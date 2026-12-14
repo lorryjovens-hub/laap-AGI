@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from uuid import uuid4
+import math
 from typing import Any
 
 from laap.realtime_cognition.models import (
@@ -132,8 +133,15 @@ class UnifiedNexusRuntime:
         trajectory_id: str | None = None,
     ) -> CognitiveCycleResult:
         event.validate()
-        if now < event.observed_at:
-            raise ValueError("now cannot precede observation event time")
+        if not math.isfinite(now) or now < event.observed_at:
+            raise ValueError("now must be finite and cannot precede observation event time")
+        if now < self.world.model.snapshot.updated_at:
+            raise ValueError("now cannot precede the current world snapshot")
+        if prediction_horizon_seconds is not None:
+            if (not math.isfinite(prediction_horizon_seconds)
+                    or prediction_horizon_seconds <= 0
+                    or prediction_horizon_seconds > self.world.predictor.max_horizon_seconds):
+                raise ValueError("prediction horizon outside configured finite range")
         context.validate()
         trajectory_id = trajectory_id or f"trajectory:{uuid4().hex}"
         correlation_id = event.event_id
@@ -162,7 +170,11 @@ class UnifiedNexusRuntime:
                 "confidence": event.confidence,
                 "entity_ids": sorted(event.entities),
                 "relations_count": len(event.relations),
-                "events": [dict(item) for item in event.events],
+                # Persist event type labels, not arbitrary adapter payloads.
+                # Raw media and unreviewed free-form content stay out of the trace.
+                "event_types": [
+                    str(item.get("type", "unknown")) for item in event.events
+                ],
                 "artifact_refs": event.artifact_refs,
             },
             provenance=common_provenance,
