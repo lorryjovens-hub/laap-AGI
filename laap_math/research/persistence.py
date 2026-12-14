@@ -290,6 +290,15 @@ class ResearchStore:
         trace_id = str(job.payload.get("trace_id") or f"trace:{uuid.uuid4().hex}")
         try:
             result = self.worker_fabric.execute_job(job, worker_id)
+            self.emit(
+                "scientific.execution.completed",
+                RuntimeStage.EXPERIMENT,
+                job_id,
+                {"worker_id": worker_id, "execution_digest": result.execution.digest,
+                 "status": result.execution.status},
+                trace_id,
+            )
+            result.evidence["trace_id"] = trace_id
             kernel = self.evidence_kernel.verify(result.evidence)
             decision = "accept" if kernel.accepted else "reject"
             decision_id = self.record_evidence_decision(
