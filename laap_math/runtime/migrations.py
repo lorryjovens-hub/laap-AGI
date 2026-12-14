@@ -49,3 +49,43 @@ class MigrationRunner:
             )
             self.db.commit()
         return migrations[-1].version
+
+
+class V213CapabilityMemory:
+    """V2.13.6 migration: durable capability/provenance memory."""
+    version = 213
+    sql = """
+    CREATE TABLE IF NOT EXISTS mug_capability_snapshots (
+        snapshot_id TEXT PRIMARY KEY,
+        node_id TEXT,
+        benchmark_id TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        baseline_score REAL NOT NULL,
+        candidate_score REAL NOT NULL,
+        absolute_delta REAL NOT NULL,
+        relative_delta REAL NOT NULL,
+        confidence REAL NOT NULL,
+        evidence_refs_json TEXT NOT NULL DEFAULT '[]',
+        trace_id TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_mug_capability_node_created
+    ON mug_capability_snapshots(node_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_mug_capability_benchmark
+    ON mug_capability_snapshots(benchmark_id, created_at);
+    CREATE TABLE IF NOT EXISTS mug_research_provenance (
+        provenance_id TEXT PRIMARY KEY,
+        node_id TEXT,
+        stage TEXT NOT NULL,
+        subject_id TEXT NOT NULL,
+        event_id TEXT,
+        trace_id TEXT,
+        artifact_id TEXT,
+        evidence_digest TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_mug_provenance_node_created
+    ON mug_research_provenance(node_id, created_at);
+    """
+
