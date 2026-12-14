@@ -46,8 +46,9 @@ class TestStreamingCognitiveScheduler(unittest.IsolatedAsyncioTestCase):
         scheduler = StreamingCognitiveScheduler(max_queue=1)
         await scheduler.submit(chunk("video", 0), priority=StreamPriority.VIDEO, received_at_ms=1_000)
         accepted = await scheduler.submit(chunk("video", 1), priority=StreamPriority.VIDEO, received_at_ms=1_010)
-        self.assertFalse(accepted)
-        self.assertEqual(scheduler.snapshot()["dropped_video"], 1)
+        self.assertTrue(accepted)
+        self.assertEqual(scheduler.snapshot()["evicted_video"], 1)
+        self.assertEqual((await scheduler.receive()).chunk.sequence, 1)
 
     async def test_control_waits_for_capacity_instead_of_being_dropped(self):
         scheduler = StreamingCognitiveScheduler(max_queue=1, producer_wait_timeout=1)
