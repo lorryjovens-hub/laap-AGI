@@ -28,7 +28,7 @@ except ImportError:
     sys.exit(1)
 
 from laap_brain.config import BRAIN_DIR, STATE_DIR, LAAP_ROOT
-from laap_brain.integrator import HermesIntegrator, IntegrationConfig, CognitiveState
+from laap_brain.integrator import HermesIntegrator, IntegrationConfig, CognitiveState\nfrom laap.multimodal_runtime.scheduler import StreamPriority, StreamingCognitiveScheduler\nfrom laap.multimodal_runtime.streaming import StreamChunk
 
 logger = logging.getLogger("laap.api")
 
@@ -458,7 +458,7 @@ async def handle_root(request):
         "version": "1.0.0",
         "endpoints": {
             "/": "This info",
-            "/v1/models": "List available models",
+            "/v1/models": "List available models",\n            "/v1/duplex": "Bounded semantic duplex transport (WebSocket; no tool execution)",
             "/v1/chat/completions": "Chat completions (OpenAI-compatible)",
             "/v1/cognitive_state": "Get PSI cognitive state",
             "/v1/recall_memory": "Recall LAAP memories",
@@ -477,14 +477,165 @@ async def handle_root(request):
     })
 
 
-# ── 启动 ─────────────────────────────────────────────────────
+
+
+# ── Realtime duplex scheduler endpoint ───────────────────────
+
+_DUPLEX_MODALITIES = {"text", "microphone", "camera", "screen", "touch", "sensor", "system"}
+
+
+def _contains_raw_media(value: Any, depth: int = 0) -> bool:
+    if depth > 8:
+        return True
+    blocked = ("raw", "base64", "frame_bytes", "audio_bytes", "video_bytes",
+               "image_bytes", "blob", "binary", "tensor", "embedding")
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if any(token in str(key).lower() for token in blocked):
+                return True
+            if _contains_raw_media(item, depth + 1):
+                return True
+    elif isinstance(value, (list, tuple)):
+        return any(_contains_raw_media(item, depth + 1) for item in value[:256])
+    return False
+
+
+def _duplex_priority(modality: str) -> StreamPriority:
+    if modality in {"system"}:
+        return StreamPriority.CONTROL
+    if modality in {"text", "touch"}:
+        return StreamPriority.INTERACTIVE
+    if modality == "microphone":
+        return StreamPriority.AUDIO
+    if modality in {"camera", "screen"}:
+        return StreamPriority.VIDEO
+    return StreamPriority.BULK
+
+
+async def handle_duplex(request):
+    """Bounded semantic duplex transport; it does not invoke cognition or tools."""
+    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=256 * 1024)
+    await ws.prepare(request)
+    session_id = f"duplex:{uuid.uuid4().hex}"
+    scheduler = StreamingCognitiveScheduler(max_queue=128, producer_wait_timeout=1.5)
+    streams = {f"{session_id}:{name}" for name in _DUPLEX_MODALITIES}
+    await ws.send_json({
+        "event": "session.start", "session_id": session_id, "sequence": 0,
+        "timestamp": time.time(), "payload": {"transport": "websocket", "scheduler": "v1"},
+    })
+
+    async def dispatch():
+        while True:
+            item = await scheduler.receive()
+            if item is None:
+                return
+            await ws.send_json({
+                "event": "input.scheduled",
+                "session_id": session_id,
+                "sequence": item.chunk.sequence,
+                "timestamp": time.time(),
+                "payload": {
+                    "modality": item.chunk.metadata.get("modality", "unknown"),
+                    "priority": item.priority.name.lower(),
+                    "aligned_timestamp_ms": item.aligned_timestamp_ms,
+                    "payload_bytes": len(item.chunk.payload),
+                    "source_sequence": item.chunk.sequence,
+                },
+            })
+
+    worker = asyncio.create_task(dispatch(), name=f"laap-duplex-dispatch:{session_id}")
+    try:
+        async for message in ws:
+            if message.type != web.WSMsgType.TEXT:
+                if message.type in {web.WSMsgType.CLOSE, web.WSMsgType.CLOSED, web.WSMsgType.ERROR}:
+                    break
+                continue
+            try:
+                body = json.loads(message.data)
+            except (TypeError, json.JSONDecodeError):
+                await ws.send_json({"event": "error", "payload": {"code": "invalid_json"}})
+                continue
+            if not isinstance(body, dict):
+                await ws.send_json({"event": "error", "payload": {"code": "invalid_envelope"}})
+                continue
+
+            event = body.get("event")
+            if event == "close":
+                break
+            if event == "interrupt":
+                for stream_id in streams:
+                    await scheduler.cancel_stream(stream_id)
+                    await scheduler.reset_stream(stream_id)
+                await ws.send_json({
+                    "event": "interrupt", "session_id": session_id,
+                    "timestamp": time.time(), "payload": {"reason": str(body.get("reason", "user"))[:128]},
+                })
+                continue
+            if event != "input":
+                await ws.send_json({"event": "error", "payload": {"code": "unsupported_event"}})
+                continue
+
+            modality = body.get("modality")
+            payload = body.get("payload")
+            metadata = body.get("metadata") or {}
+            sequence = body.get("sequence")
+            if modality not in _DUPLEX_MODALITIES or not isinstance(metadata, dict):
+                await ws.send_json({"event": "error", "payload": {"code": "invalid_input_contract"}})
+                continue
+            if modality in {"camera", "screen"} and (
+                not isinstance(payload, dict) or metadata.get("semantic") is not True
+                or _contains_raw_media(payload)
+            ):
+                await ws.send_json({
+                    "event": "error",
+                    "payload": {"code": "raw_media_not_allowed_on_semantic_duplex"},
+                })
+                continue
+            try:
+                encoded = json.dumps(
+                    {"payload": payload, "metadata": metadata},
+                    ensure_ascii=False, separators=(",", ":"), allow_nan=False,
+                ).encode("utf-8")
+                if len(encoded) > 64 * 1024:
+                    raise ValueError("semantic input exceeds 64 KiB")
+                chunk = StreamChunk(
+                    stream_id=f"{session_id}:{modality}",
+                    sequence=sequence,
+                    timestamp_ms=int(float(body.get("timestamp_ms", time.time() * 1000))),
+                    payload=encoded,
+                    metadata={"modality": modality},
+                )
+                accepted = await scheduler.submit(
+                    chunk, priority=_duplex_priority(modality),
+                )
+                if not accepted:
+                    await ws.send_json({
+                        "event": "input.dropped", "session_id": session_id,
+                        "sequence": sequence, "payload": {"modality": modality},
+                    })
+            except (TypeError, ValueError, OverflowError, TimeoutError) as exc:
+                await ws.send_json({
+                    "event": "error", "session_id": session_id,
+                    "payload": {"code": "input_rejected", "message": str(exc)[:256]},
+                })
+    finally:
+        await scheduler.close()
+        worker.cancel()
+        try:
+            await worker
+        except asyncio.CancelledError:
+            pass
+        if not ws.closed:
+            await ws.close()
+    return ws
+\n\n# ── 启动 ─────────────────────────────────────────────────────
 
 
 def create_app() -> web.Application:
     """创建 LAAP Brain API 应用。"""
     app = web.Application()
     app.router.add_get("/", handle_root)
-    app.router.add_get("/health", handle_health)
+    app.router.add_get("/health", handle_health)\n    app.router.add_get("/v1/duplex", handle_duplex)
     app.router.add_get("/v1/models", handle_models)
     app.router.add_post("/v1/chat/completions", handle_chat_completions)
     app.router.add_post("/v1/cognitive_state", handle_cognitive_state)
