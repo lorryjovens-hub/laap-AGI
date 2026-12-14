@@ -28,7 +28,7 @@ class ResearchJob:
 
 
 class ResearchJobQueue:
-    """Transactional queue contract with idempotency and expiring leases."""
+    """Transactional queue with idempotency, leases and targeted claims."""
 
     def __init__(self, db: sqlite3.Connection):
         self.db = db
@@ -44,22 +44,21 @@ class ResearchJobQueue:
             """INSERT INTO mug_research_jobs
             (job_id,idempotency_key,experiment_id,status,attempt,max_attempts,payload_json)
             VALUES (?,?,?,?,?,?,?)""",
-            (job_id, idempotency_key, experiment_id, JobStatus.QUEUED.value, 0, max_attempts, json.dumps(payload, sort_keys=True)),
+            (job_id, idempotency_key, experiment_id, JobStatus.QUEUED.value, 0, max_attempts,
+             json.dumps(payload, sort_keys=True)),
         )
         self.db.commit()
         return self.get(job_id)
 
     def claim(self, worker_id: str, lease_seconds: int = 300, job_id: str | None = None) -> ResearchJob | None:
-        """Claim a queued job, optionally targeting a specific job.
-
-        Exhausted expired leases are persisted as DEAD_LETTER so they cannot
-        starve later queued work.
-        """
+        """Claim exactly job_id when supplied; never steal another queued job."""
         now = datetime.now(timezone.utc)
         while True:
             if job_id is not None:
                 row = self.db.execute(
-                    "SELECT * FROM mug_research_jobs WHERE job_id=? AND (status=? OR (status=? AND lease_expires_at<?))",
+                    """SELECT * FROM mug_research_jobs
+                       WHERE job_id=?
+                         AND (status=? OR (status=? AND lease_expires_at<?))""",
                     (job_id, JobStatus.QUEUED.value, JobStatus.RUNNING.value, now.isoformat()),
                 ).fetchone()
             else:
@@ -71,29 +70,34 @@ class ResearchJobQueue:
                 ).fetchone()
             if not row:
                 return None
+
             attempt = int(row["attempt"]) + 1
             if attempt > int(row["max_attempts"]):
                 self.db.execute(
-                    "UPDATE mug_research_jobs SET status=?,lease_owner=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",
+                    """UPDATE mug_research_jobs
+                       SET status=?,lease_owner=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP
+                       WHERE job_id=?""",
                     (JobStatus.DEAD_LETTER.value, row["job_id"]),
                 )
                 self.db.commit()
                 if job_id is not None:
                     return self.get(row["job_id"])
                 continue
-            expires = (now + timedelta(seconds=lease_seconds)).isoformat()
+
+            expires = now + timedelta(seconds=lease_seconds)
             self.db.execute(
-                """UPDATE mug_research_jobs SET status=?,attempt=?,lease_owner=?,lease_expires_at=?,
-                   updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
-                (JobStatus.RUNNING.value, attempt, worker_id, expires, row["job_id"]),
+                """UPDATE mug_research_jobs
+                   SET status=?,attempt=?,lease_owner=?,lease_expires_at=?,updated_at=CURRENT_TIMESTAMP
+                   WHERE job_id=?""",
+                (JobStatus.RUNNING.value, attempt, worker_id, expires.isoformat(), row["job_id"]),
             )
             self.db.commit()
             return self.get(row["job_id"])
 
     def complete(self, job_id: str, result: dict) -> ResearchJob:
         self.db.execute(
-            """UPDATE mug_research_jobs SET status=?,result_json=?,lease_owner=NULL,lease_expires_at=NULL,
-               updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
+            """UPDATE mug_research_jobs SET status=?,result_json=?,lease_owner=NULL,
+               lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
             (JobStatus.SUCCEEDED.value, json.dumps(result, sort_keys=True), job_id),
         )
         self.db.commit()
@@ -105,8 +109,8 @@ class ResearchJobQueue:
             raise KeyError(job_id)
         status = JobStatus.DEAD_LETTER.value if int(row["attempt"]) >= int(row["max_attempts"]) else JobStatus.QUEUED.value
         self.db.execute(
-            """UPDATE mug_research_jobs SET status=?,error=?,lease_owner=NULL,lease_expires_at=NULL,
-               updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
+            """UPDATE mug_research_jobs SET status=?,error=?,lease_owner=NULL,
+               lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
             (status, error, job_id),
         )
         self.db.commit()
@@ -120,5 +124,8 @@ class ResearchJobQueue:
 
     @staticmethod
     def _row(row: sqlite3.Row) -> ResearchJob:
-        return ResearchJob(row["job_id"], row["idempotency_key"], row["experiment_id"], JobStatus(row["status"]),
-                           int(row["attempt"]), int(row["max_attempts"]), json.loads(row["payload_json"]))
+        return ResearchJob(
+            row["job_id"], row["idempotency_key"], row["experiment_id"],
+            JobStatus(row["status"]), int(row["attempt"]), int(row["max_attempts"]),
+            json.loads(row["payload_json"]),
+        )
