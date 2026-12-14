@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://laap.dev/schemas/v1/observation-accepted.schema.json",
+  "title": "LAAP Observation Accepted Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["source_id", "modality", "sequence", "entities", "relations", "events", "confidence", "artifact_refs"],
+  "properties": {
+    "source_id": {"type": "string", "minLength": 1},
+    "modality": {"type": "string", "minLength": 1},
+    "sequence": {"type": "integer", "minimum": 0},
+    "entities": {"type": "object"},
+    "relations": {"type": "array"},
+    "events": {"type": "array"},
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "artifact_refs": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  }
+}
