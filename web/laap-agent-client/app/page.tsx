@@ -20,8 +20,13 @@ const MODES: VizMode[] = ["overview", "perception", "world", "trajectory"];
 const MODE_LABELS: Record<VizMode, string> = {
   overview: "总览", perception: "多模态感知", world: "世界状态", trajectory: "认知轨迹",
 };
-const wsUrl = () => typeof window === "undefined" ? "" :
-  (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/v1/life/living-research/duplex";
+const wsUrl = () => {
+  if (typeof window === "undefined") return "";
+  const configured = process.env.NEXT_PUBLIC_LAAP_WS_URL;
+  if (configured) return configured;
+  const protocol = location.protocol === "https:" ? "wss://" : "ws://";
+  return protocol + location.hostname + ":11530/v1/duplex";
+};
 
 export default function Page() {
   const [connected, setConnected] = useState(false);
@@ -87,7 +92,11 @@ export default function Page() {
 
   const send = useCallback(() => {
     if (!input.trim()) return;
-    duplex.current?.send("text", input.trim(), { final: true });
+    const accepted = duplex.current?.send("text", input.trim(), { final: true });
+    if (!accepted) {
+      setError("实时链路未就绪或发送缓冲区已满，请稍后重试");
+      return;
+    }
     setInput("");
   }, [input]);
 
@@ -217,7 +226,7 @@ export default function Page() {
       <footer className="command-dock glass">
         <div className="dock-brand"><div className="mini-orb"/><span>COMMAND LINK</span></div>
         <div className="composer"><input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && send()} placeholder="向 ARIS 输入指令或研究问题…" aria-label="向 ARIS 输入消息"/><button onClick={send} aria-label="发送"><Send size={17}/></button></div>
-        <div className="dock-actions"><button className={listening ? "selected" : ""} onClick={toggleASR}>{listening ? <MicOff size={16}/> : <Mic size={16}/>}<span>语音</span></button><button onClick={() => voice.current?.speak(assistant)}><Volume2 size={16}/><span>播报</span></button><button onClick={() => duplex.current?.interrupt("user") }><Pause size={16}/><span>中断</span></button></div>
+        <div className="dock-actions"><button className={listening ? "selected" : ""} onClick={toggleASR}>{listening ? <MicOff size={16}/> : <Mic size={16}/>}<span>语音</span></button><button onClick={() => voice.current?.speak(assistant)}><Volume2 size={16}/><span>播报</span></button><button onClick={() => { if (!duplex.current?.interrupt("user")) setError("当前连接不可用，无法发送中断信号"); }}><Pause size={16}/><span>中断</span></button></div>
       </footer>
       {error && <div className="toast" role="status"><span>{error}</span><button onClick={() => setError("")}><X size={14}/></button></div>}
     </main>
