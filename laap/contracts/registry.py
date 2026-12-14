@@ -1,21 +1,13 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Any, Callable, Mapping
 
-from .models import ContractError, EventEnvelope
+from .models import ContractError, EventContract, EventEnvelope
 
 PayloadValidator = Callable[[Mapping[str, Any]], None]
 PayloadUpcaster = Callable[[Mapping[str, Any]], Mapping[str, Any]]
-
-
-@dataclass(frozen=True)
-class EventContract:
-    event_type: str
-    schema_version: str
-    validate_payload: PayloadValidator
-    description: str = ""
 
 
 class ContractRegistry:
