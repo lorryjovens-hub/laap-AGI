@@ -75,6 +75,22 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             raise HTTPException(status_code=400, detail="limit must be between 1 and 200")
         return research_store.discovery_cycles(question_id, limit)
 
+    @app.post("/api/v1/research/autonomous/dispatch")
+    async def dispatch_scientific_jobs(payload: dict | None = None):
+        payload = payload or {}
+        max_jobs = int(payload.get("max_jobs", 1))
+        worker_id = str(payload.get("worker_id", "scientific-auto-worker"))
+        try:
+            return research_store.dispatch_scientific_jobs(max_jobs, worker_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/v1/research/learning")
+    async def scientific_learning(cycle_id: str | None = None, hypothesis_id: str | None = None, limit: int = 100):
+        if limit < 1 or limit > 200:
+            raise HTTPException(status_code=400, detail="limit must be between 1 and 200")
+        return research_store.scientific_learning(cycle_id, hypothesis_id, limit)
+
     @app.get("/api/v1/research/workers")
     async def scientific_workers():
         return {
