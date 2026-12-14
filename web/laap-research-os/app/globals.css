@@ -151,3 +151,27 @@ button{color:inherit}
 .timelineBody p{margin:7px 0 4px;font-size:12px;color:#e5f3f8}
 .timelineBody small{font-size:8px;letter-spacing:.08em;color:#60727f}
 @media(max-width:700px){.timelineBody{padding:11px}.timelineBody p{font-size:11px}.timelineBody>div{align-items:flex-start}.timelineBody span{white-space:nowrap}}
+
+
+/* V2.13 agent presence */
+.agentGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
+.agentCard{position:relative;min-height:150px;padding:16px;border-radius:18px;overflow:hidden}
+.agentCard:after{content:"";position:absolute;inset:auto -20% -45% -20%;height:80px;background:radial-gradient(circle,rgba(145,228,255,.08),transparent 68%);pointer-events:none}
+.agentCard.active{border-color:rgba(145,228,255,.18);box-shadow:0 14px 44px rgba(0,0,0,.2),0 0 26px rgba(145,228,255,.035)}
+.agentCard.verified{border-color:rgba(140,235,188,.13)}
+.agentCard.attention{border-color:rgba(255,184,112,.18)}
+.agentTop{display:flex;align-items:center;gap:8px}
+.agentTop .tag{margin-left:auto}
+.agentTop>b{font-size:7px;letter-spacing:.1em;color:#6c7f8b}
+.agentCard h3{margin:20px 0 5px;font-size:13px;color:#e4f2f8}
+.agentCard p{margin:0 0 10px;font-size:10px;color:#71828e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agentCard small{font-size:8px;color:#5d707c;letter-spacing:.04em}
+.agentOrb{width:18px;height:18px;display:grid;place-items:center;border-radius:50%;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08)}
+.agentOrb i{width:6px;height:6px;border-radius:50%;background:#53636e}
+.agentOrb.active i{background:#b7edff;box-shadow:0 0 13px rgba(145,228,255,.8);animation:agentPulse 1.8s ease-in-out infinite}
+.agentOrb.verified i{background:#9be9c0;box-shadow:0 0 12px rgba(140,235,188,.6)}
+.agentOrb.attention i{background:#ffc17c;box-shadow:0 0 12px rgba(255,184,112,.5)}
+@keyframes agentPulse{0%,100%{transform:scale(.75);opacity:.7}50%{transform:scale(1);opacity:1}}
+@media(max-width:900px){.agentGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.agentGrid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.agentOrb.active i{animation:none}}
