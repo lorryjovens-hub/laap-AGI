@@ -22,3 +22,12 @@ from .media_observability import MediaMetrics,MediaTelemetry
 
 from .intelligence import RealtimeMediaCycle, RealtimeMediaIntelligence
 __all__ += ["RealtimeMediaCycle", "RealtimeMediaIntelligence"]
+
+from .scheduler import (
+    StreamPriority, ScheduledChunk, SchedulerMetrics, MediaClockAligner,
+    StreamingCognitiveScheduler,
+)
+__all__ += [
+    "StreamPriority", "ScheduledChunk", "SchedulerMetrics", "MediaClockAligner",
+    "StreamingCognitiveScheduler",
+]
