@@ -23,7 +23,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Digital Life + Scientific Exploration OS",version="5.0.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Digital Life + Scientific Exploration OS",version="6.3.0",docs_url="/docs",redoc_url="/redoc")
     duplex_gateway = DigitalLifeDuplexGateway(research_store)
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
@@ -53,6 +53,16 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
     async def media_capabilities():
         from laap.multimodal_runtime import MediaFabric, MediaTelemetry
         return {"fabric":MediaFabric().capabilities(),"telemetry":MediaTelemetry().snapshot()}
+
+
+    @app.post("/api/v1/research/jobs/{job_id}/execute-scientific")
+    async def execute_scientific_job(job_id:str, worker_id:str="scientific-reference-worker"):
+        try:
+            return research_store.execute_scientific_job(job_id, worker_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="research job not found")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.get("/api/v1/exploration/domains")
     async def exploration_domains():
