@@ -54,7 +54,8 @@ class ResearchWorkerFabric:
             "job_id": job.job_id,
             "domain": str(job.payload.get("domain", kind.value)),
             "status": artifact.status,
-            "verification_mode": "reference",
+            "reproducibility": dict(artifact.evidence),
+            "verification_mode": str(artifact.evidence.get("verification_mode", "reference")),
             "worker_id": worker_id,
             "sandbox": {"network_enabled": False, "production_mutation": False},
         }
