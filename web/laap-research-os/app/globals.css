@@ -110,3 +110,27 @@ button{color:inherit}
 @keyframes coreIconPulse{0%,100%{transform:scale(1);opacity:.8}50%{transform:scale(1.08);opacity:1}}
 @keyframes orbitSpin{to{transform:translate(-50%,-50%) rotate(342deg)}}
 @keyframes orbitSpinReverse{to{transform:translate(-50%,-50%) rotate(-316deg)}}
+
+
+/* V2.13 Research Command Center */
+.topActions{display:flex;align-items:center;gap:10px}
+.commandTrigger{height:42px;border-radius:13px;padding:0 10px 0 12px;display:flex;align-items:center;gap:8px;cursor:pointer;color:#aabac8}
+.commandTrigger:hover{border-color:rgba(145,228,255,.28);color:#e5f7ff}
+.commandTrigger span{font-size:9px;letter-spacing:.08em}
+.commandTrigger kbd,.commandInput kbd{font-family:inherit;font-size:8px;color:#718291;border:1px solid rgba(255,255,255,.10);border-radius:6px;padding:4px 6px;background:rgba(255,255,255,.035)}
+.commandBackdrop{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.54);backdrop-filter:blur(16px);display:flex;align-items:flex-start;justify-content:center;padding:13vh 20px 30px}
+.commandPalette{width:min(720px,100%);border-radius:24px;overflow:hidden;box-shadow:0 40px 120px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.13)}
+.commandInput{height:66px;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+.commandInput>svg{color:#9edfff;filter:drop-shadow(0 0 8px rgba(145,228,255,.2))}
+.commandInput input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#eef9ff;font-size:16px}
+.commandInput input::placeholder{color:#627381}
+.commandList{padding:8px}
+.commandList button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px;border:0;border-radius:13px;background:transparent;cursor:pointer;text-align:left}
+.commandList button:hover{background:rgba(145,228,255,.065)}
+.commandList button>span{display:flex;flex-direction:column;gap:5px}
+.commandList b{font-size:12px;font-weight:600;color:#e5f4fb}
+.commandList small{font-size:9px;color:#718391}
+.commandList button>svg{color:#6f8595;transition:transform .2s ease}
+.commandList button:hover>svg{color:#aeeaff;transform:translate(2px,-2px)}
+.commandFooter{display:flex;justify-content:space-between;gap:15px;padding:12px 16px;border-top:1px solid rgba(255,255,255,.06);color:#5f707e;font-size:8px;letter-spacing:.08em}
+@media(max-width:700px){.commandTrigger span,.commandTrigger kbd{display:none}.commandTrigger{width:40px;padding:0;justify-content:center}.topActions{gap:7px}.commandBackdrop{padding:8vh 12px 20px}.commandPalette{border-radius:20px}.commandFooter span:last-child{display:none}}
