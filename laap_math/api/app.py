@@ -602,11 +602,26 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         try: return {"canonical_id":canonical_id,"depth":depth,"edges":intelligence.graph_service.neighborhood(canonical_id,depth)}
         except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc)) from exc
     @app.post("/api/v1/life/{life_id}/cognitive-cycle")
-    async def life_cognitive_cycle(life_id: str):
-        life = research_store.digital_lives.get(life_id)
+    async def life_cognitive_cycle(life_id: str, execute: bool = False):
+        try:
+            result = research_store.run_cognitive_cycle(life_id, execute=execute)
+            return result
+        except KeyError:
+            raise HTTPException(status_code=404, detail="digital life not found")
+
+    @app.get("/api/v1/life/{life_id}/trace/verify")
+    async def life_trace_verify(life_id: str):
+        if research_store.get_digital_life(life_id) is None:
+            if research_store.load_digital_life(life_id) is None:
+                raise HTTPException(status_code=404, detail="digital life not found")
+        return research_store.verify_life_trace(life_id)
+
+    @app.post("/api/v1/life/{life_id}/restore")
+    async def life_restore(life_id: str):
+        life = research_store.load_digital_life(life_id)
         if life is None:
             raise HTTPException(status_code=404, detail="digital life not found")
-        cycle = life.cognitive_cycle()
-        return {"cycle": cycle.__dict__, "authority": cycle.authority.__dict__}
+        return life.status()
+
 
     return app
