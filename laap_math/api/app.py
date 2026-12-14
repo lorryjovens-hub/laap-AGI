@@ -78,6 +78,14 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
         }
 
+    @app.post("/api/v1/research/actions")
+    async def create_research_action(node_id:str, action:str, payload:dict|None=None, idempotency_key:str|None=None):
+        allowed={"explore","prove","research","benchmark","verify"}
+        action=action.strip().lower()
+        if action not in allowed:
+            raise HTTPException(status_code=400,detail={"code":"invalid_action","allowed":sorted(allowed)})
+        return research_store.create_research_action(node_id, action, payload, idempotency_key)
+
     @app.get("/api/v1/capability/history")
     async def capability_history(node_id:str|None=None, limit:int=Query(50,ge=1,le=200)):
         rows=research_store.capability_history(node_id,limit)
