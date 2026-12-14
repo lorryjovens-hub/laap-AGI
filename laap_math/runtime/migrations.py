@@ -45,6 +45,7 @@ class MigrationRunner:
             Migration(218, "digital_research_life", (root / "schema_v218.sql").read_text()),
             Migration(219, "persistent_life_cognition", (root / "schema_v219.sql").read_text()),
             Migration(220, "cognitive_runtime_event_sourcing", (root / "schema_v220.sql").read_text()),
+            Migration(221, "multimodal_output", (root / "schema_v221.sql").read_text()),
         ]
         applied = self.applied()
         for migration in migrations:
