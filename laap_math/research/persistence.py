@@ -394,10 +394,12 @@ class ResearchStore:
             if kernel.accepted:
                 self.jobs.complete(job_id, enriched)
                 self.record_scientific_learning(enriched, decision_id)
+                self.learning_core.record_accepted_evidence(enriched, decision_id)
                 self._update_discovery_cycle_after_job(enriched)
                 status = "accepted"
             else:
                 self.jobs.fail(job_id, "evidence kernel rejected: " + ("; ".join(kernel.reasons) or "evidence rejected"))
+                self.learning_core.record_failure(evidence=enriched, reason="; ".join(kernel.reasons) or "evidence rejected")
                 status = "rejected"
             self.emit("scientific.execution.finalized", RuntimeStage.EVIDENCE, job_id, enriched, trace_id)
             return {"job_id": job_id, "status": status, "evidence": enriched}
