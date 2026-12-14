@@ -37,6 +37,8 @@ class MigrationRunner:
             Migration(210, "research_control_plane", (root.parent / "research" / "schema_v210.sql").read_text()),
             Migration(211, "unified_runtime", (root / "schema_v211.sql").read_text()),
             Migration(212, "production_research_infrastructure", (root / "schema_v212.sql").read_text()),
+            Migration(213, "capability_memory", V213CapabilityMemory.sql),
+            Migration(214, "evidence_verification_gate", (root / "schema_v214.sql").read_text()),
         ]
         applied = self.applied()
         for migration in migrations:
@@ -88,4 +90,3 @@ class V213CapabilityMemory:
     CREATE INDEX IF NOT EXISTS idx_mug_provenance_node_created
     ON mug_research_provenance(node_id, created_at);
     """
-
