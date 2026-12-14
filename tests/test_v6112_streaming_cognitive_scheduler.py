@@ -42,7 +42,7 @@ class TestStreamingCognitiveScheduler(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scheduler.queue_depth, 2)
         self.assertEqual((await scheduler.receive()).chunk.stream_id, "control")
 
-    async def test_video_overflow_drops_incoming_video_without_blocking(self):
+    async def test_video_overflow_replaces_stale_video_without_blocking(self):
         scheduler = StreamingCognitiveScheduler(max_queue=1)
         await scheduler.submit(chunk("video", 0), priority=StreamPriority.VIDEO, received_at_ms=1_000)
         accepted = await scheduler.submit(chunk("video", 1), priority=StreamPriority.VIDEO, received_at_ms=1_010)
