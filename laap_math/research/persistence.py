@@ -12,6 +12,7 @@ from ..runtime.observability import MetricsRegistry
 from ..runtime.action_orchestrator import ResearchActionOrchestrator
 from ..runtime.evidence_kernel import EvidenceKernel
 from ..runtime.capability_ledger import CapabilityLedger
+from ..scholar import ScholarResearchSystem, ScholarProfile, Manuscript, ManuscriptStatus
 
 
 class ResearchStore:
@@ -28,6 +29,7 @@ class ResearchStore:
         self.metrics = MetricsRegistry()
         self.evidence_kernel = EvidenceKernel(self.artifacts, self.events)
         self.capability_ledger = CapabilityLedger(self.db)
+        self.scholar = ScholarResearchSystem()
         self.action_orchestrator = ResearchActionOrchestrator(
             self.jobs, self.emit, record_gate=self.record_evidence_decision
         )
@@ -179,3 +181,24 @@ class ResearchStore:
 
     def capability_ledger_history(self, node_id=None, limit=100):
         return self.capability_ledger.history(node_id, limit)
+
+
+    def save_scholar(self, profile: ScholarProfile):
+        self.db.execute("INSERT OR REPLACE INTO mug_scholars(scholar_id,name,affiliation,fields_json,roles_json,agent_id) VALUES (?,?,?,?,?,?)",
+            (profile.scholar_id,profile.name,profile.affiliation,json.dumps(profile.fields),json.dumps([x.value for x in profile.roles]),profile.agent_id))
+        self.db.commit(); self.scholar.register_scholar(profile); return profile
+
+    def save_manuscript(self, manuscript: Manuscript):
+        self.db.execute("INSERT OR REPLACE INTO mug_manuscripts(manuscript_id,title,abstract,sections_json,evidence_ids_json,formulas_json,status,authors_json,keywords_json) VALUES (?,?,?,?,?,?,?,?,?)",
+            (manuscript.manuscript_id, manuscript.title, manuscript.abstract, json.dumps(manuscript.sections),
+             json.dumps(manuscript.evidence_ids), json.dumps([f.__dict__ for f in manuscript.formulas]),
+             manuscript.status.value, json.dumps(manuscript.authors), json.dumps(manuscript.keywords)))
+        self.db.commit(); self.scholar.create_manuscript(manuscript); return manuscript
+
+    def advance_manuscript(self, manuscript_id, target):
+        manuscript=self.scholar.advance(manuscript_id, ManuscriptStatus(target))
+        return self.save_manuscript(manuscript)
+
+    def manuscript(self, manuscript_id):
+        row=self.db.execute("SELECT * FROM mug_manuscripts WHERE manuscript_id=?",(manuscript_id,)).fetchone()
+        return dict(row) if row else None
