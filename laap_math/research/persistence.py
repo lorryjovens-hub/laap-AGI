@@ -13,6 +13,8 @@ from ..runtime.action_orchestrator import ResearchActionOrchestrator
 from ..runtime.evidence_kernel import EvidenceKernel
 from ..runtime.capability_ledger import CapabilityLedger
 from ..scholar import ScholarResearchSystem, ScholarProfile, Manuscript, ManuscriptStatus
+from ..science_brain import ResearchMemory, MemoryItem, CapabilityCausalGraph, HypothesisEngine, ResearchSwarmCoordinator, MathematicalUniverse, EvidenceKernel2
+from ..digital_life import DigitalResearchLife, SensorySignal, SignalType
 
 
 class ResearchStore:
@@ -30,6 +32,13 @@ class ResearchStore:
         self.evidence_kernel = EvidenceKernel(self.artifacts, self.events)
         self.capability_ledger = CapabilityLedger(self.db)
         self.scholar = ScholarResearchSystem()
+        self.science_memory = ResearchMemory()
+        self.causal_graph = CapabilityCausalGraph()
+        self.hypothesis_engine = HypothesisEngine()
+        self.swarm = ResearchSwarmCoordinator()
+        self.universe = MathematicalUniverse()
+        self.evidence_kernel_2 = EvidenceKernel2()
+        self.digital_lives = {}
         self.action_orchestrator = ResearchActionOrchestrator(
             self.jobs, self.emit, record_gate=self.record_evidence_decision
         )
@@ -202,3 +211,55 @@ class ResearchStore:
     def manuscript(self, manuscript_id):
         row=self.db.execute("SELECT * FROM mug_manuscripts WHERE manuscript_id=?",(manuscript_id,)).fetchone()
         return dict(row) if row else None
+
+
+    def certify_evidence_v2(self, evidence):
+        return self.evidence_kernel_2.certify(evidence)
+
+    def remember_research(self, item: MemoryItem):
+        self.db.execute("INSERT OR REPLACE INTO mug_research_memory(memory_id,kind,content,confidence,evidence_ids_json,tags_json,metadata_json) VALUES (?,?,?,?,?,?,?)",
+            (item.memory_id,item.kind,item.content,item.confidence,json.dumps(item.evidence_ids),json.dumps(item.tags),json.dumps(item.metadata)))
+        self.db.commit(); return self.science_memory.remember(item)
+
+    def add_causal_edge(self, edge):
+        import uuid
+        self.db.execute("INSERT INTO mug_capability_causal_edges(edge_id,source_id,target_id,relation,confidence,evidence_ids_json) VALUES (?,?,?,?,?,?)",
+            (f"edge:{uuid.uuid4().hex}",edge.source_id,edge.target_id,edge.relation,edge.confidence,json.dumps(edge.evidence_ids)))
+        self.db.commit(); return edge
+
+    def save_hypothesis(self, problem_id, hypothesis):
+        self.db.execute("INSERT OR REPLACE INTO mug_hypotheses(hypothesis_id,problem_id,statement,rationale,priority,falsifier,source_memory_ids_json,required_evidence_json,status) VALUES (?,?,?,?,?,?,?,?,?)",
+            (hypothesis.hypothesis_id,problem_id,hypothesis.statement,hypothesis.rationale,hypothesis.priority,hypothesis.falsifier,
+             json.dumps(hypothesis.source_memory_ids),json.dumps(hypothesis.required_evidence),hypothesis.status))
+        self.db.commit(); return hypothesis
+
+    def plan_swarm(self, hypothesis):
+        tasks=self.swarm.plan(hypothesis.__dict__)
+        for task in tasks:
+            self.db.execute("INSERT OR REPLACE INTO mug_swarm_tasks(task_id,hypothesis_id,role,objective,dependencies_json,status) VALUES (?,?,?,?,?,?)",
+                (task.task_id,hypothesis["hypothesis_id"],task.role.value,task.objective,json.dumps(task.dependencies),task.status))
+        self.db.commit(); return tasks
+
+
+    def create_digital_life(self, life_id):
+        life=DigitalResearchLife(life_id); self.digital_lives[life_id]=life
+        self.db.execute("INSERT OR REPLACE INTO mug_digital_lives(life_id,phase,state_json,goal,world_snapshot_json) VALUES (?,?,?,?,?)",
+            (life_id,life.state.phase.value,json.dumps(life.state.__dict__,default=str),None,json.dumps(life.world.snapshot())))
+        self.db.commit(); return life
+
+    def get_digital_life(self, life_id):
+        return self.digital_lives.get(life_id)
+
+    def ingest_life_signal(self, life_id, payload):
+        life=self.digital_lives.get(life_id) or self.create_digital_life(life_id)
+        signal=SensorySignal(payload["signal_id"],payload.get("source","system"),SignalType(payload.get("type","observation")),
+                             payload.get("content",{}),payload.get("salience",.5),payload.get("confidence",.5))
+        life.ingest(signal)
+        self.db.execute("INSERT OR REPLACE INTO mug_life_signals(signal_id,life_id,source,signal_type,content_json,salience,confidence) VALUES (?,?,?,?,?,?,?)",
+            (signal.signal_id,life_id,signal.source,signal.type.value,json.dumps(signal.content),signal.salience,signal.confidence))
+        for event in life.events[-1:]:
+            self.db.execute("INSERT OR REPLACE INTO mug_life_events(event_id,life_id,phase,event_type,payload_json) VALUES (?,?,?,?,?)",
+                (event.event_id,life_id,event.phase.value,event.event_type,json.dumps(event.payload)))
+        self.db.execute("UPDATE mug_digital_lives SET phase=?,state_json=?,goal=?,world_snapshot_json=?,updated_at=CURRENT_TIMESTAMP WHERE life_id=?",
+            (life.state.phase.value,json.dumps(life.state.__dict__,default=str),life.state.active_goal,json.dumps(life.world.snapshot()),life_id))
+        self.db.commit(); return life.status()

@@ -21,7 +21,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         raise RuntimeError("Install the web extra to run the production API") from exc
     autonomous = autonomous or AutonomousResearchEngine()
     research_store = research_store or ResearchStore(os.getenv("LAAP_RESEARCH_DB","data/mug_research.db"))
-    app=FastAPI(title="LAAP Mathematical Research OS",version="3.1.0",docs_url="/docs",redoc_url="/redoc")
+    app=FastAPI(title="LAAP Mathematical Research OS",version="3.3.0",docs_url="/docs",redoc_url="/redoc")
     cors_origins=[o.strip() for o in os.getenv("LAAP_CORS_ORIGINS","").split(",") if o.strip()]
     if cors_origins:
         app.add_middleware(CORSMiddleware,allow_origins=cors_origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["*"])
@@ -77,6 +77,82 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             "measured_deltas": [],
             "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
         }
+
+    @app.post("/api/v1/life")
+    async def create_digital_life(payload:dict):
+        return research_store.create_digital_life(payload["life_id"]).status()
+
+    @app.get("/api/v1/life/{life_id}")
+    async def digital_life_status(life_id:str):
+        life=research_store.get_digital_life(life_id)
+        if not life: raise HTTPException(status_code=404,detail="digital life not found")
+        return life.status()
+
+    @app.post("/api/v1/life/{life_id}/signals")
+    async def ingest_life_signal(life_id:str,payload:dict):
+        try: return research_store.ingest_life_signal(life_id,payload)
+        except (KeyError,ValueError) as exc: raise HTTPException(status_code=400,detail=str(exc))
+
+    @app.post("/api/v1/life/{life_id}/goal")
+    async def set_life_goal(life_id:str,payload:dict):
+        life=research_store.get_digital_life(life_id)
+        if not life: raise HTTPException(status_code=404,detail="digital life not found")
+        life.set_goal(payload["goal"]); return life.status()
+
+    @app.post("/api/v1/life/{life_id}/deliberate")
+    async def deliberate_life(life_id:str):
+        life=research_store.get_digital_life(life_id)
+        if not life: raise HTTPException(status_code=404,detail="digital life not found")
+        intent=life.deliberate(); return intent.__dict__ if intent else {"intent":None}
+
+    @app.post("/api/v1/evidence/kernel/v2/certify")
+    async def certify_evidence_v2(evidence:dict):
+        return research_store.certify_evidence_v2(evidence).__dict__
+
+    @app.post("/api/v1/research/memory")
+    async def remember_research(payload:dict):
+        from ..science_brain import MemoryItem
+        item=MemoryItem(payload["memory_id"],payload["kind"],payload["content"],payload.get("confidence",0),
+                        tuple(payload.get("evidence_ids",[])),tuple(payload.get("tags",[])),payload.get("metadata",{}))
+        return research_store.remember_research(item).__dict__
+
+    @app.get("/api/v1/research/memory")
+    async def recall_research(kind:str|None=None, tag:str|None=None, limit:int=Query(100,ge=1,le=500)):
+        return {"items":[x.__dict__ for x in research_store.science_memory.recall(kind,tag,limit)]}
+
+    @app.post("/api/v1/research/causal/nodes")
+    async def add_causal_node(payload:dict):
+        return research_store.causal_graph.add_node(payload["node_id"],payload["kind"],payload.get("label"),payload.get("metadata"))
+
+    @app.post("/api/v1/research/causal/edges")
+    async def add_causal_edge(payload:dict):
+        try:
+            edge=research_store.causal_graph.add_edge(payload["source_id"],payload["target_id"],payload["relation"],payload.get("confidence",0),payload.get("evidence_ids",[]))
+            research_store.add_causal_edge(edge); return edge.__dict__
+        except (KeyError,ValueError) as exc: raise HTTPException(status_code=400,detail=str(exc))
+
+    @app.get("/api/v1/research/causal/{node_id}")
+    async def explain_causal(node_id:str):
+        return research_store.causal_graph.explain(node_id)
+
+    @app.post("/api/v1/research/hypotheses/generate")
+    async def generate_hypotheses(payload:dict):
+        hypotheses=research_store.hypothesis_engine.generate(payload["problem_id"],payload.get("observations",[]),payload.get("gaps",[]),payload.get("memory_ids",[]))
+        for h in hypotheses: research_store.save_hypothesis(payload["problem_id"],h)
+        return {"hypotheses":[h.__dict__ for h in hypotheses]}
+
+    @app.post("/api/v1/research/swarm/plan")
+    async def plan_research_swarm(payload:dict):
+        try:
+            tasks=research_store.plan_swarm(payload["hypothesis"])
+            return {"tasks":[t.__dict__ for t in tasks]}
+        except (KeyError,ValueError) as exc: raise HTTPException(status_code=400,detail=str(exc))
+
+    @app.get("/api/v1/mug/universe/3d")
+    async def mug_universe_3d(limit:int=Query(180,ge=1,le=1000)):
+        rows=research_store.db.execute("SELECT node_id AS id, 'capability' AS kind, node_id AS label, confidence AS importance FROM mug_capability_ledger ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
+        nodes=research_store.universe.project([dict(x) for x in rows])
+        return {"nodes":[n.__dict__ for n in nodes],"coordinate_system":"deterministic","renderer":"WebGL/Three.js"}
 
     @app.post("/api/v1/scholars")
     async def register_scholar(scholar:dict):
