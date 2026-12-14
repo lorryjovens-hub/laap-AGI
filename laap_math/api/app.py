@@ -244,6 +244,34 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         if not life: raise HTTPException(status_code=404,detail="digital life not found")
         life.set_goal(payload["goal"]); return life.status()
 
+
+    @app.post("/api/v1/life/{life_id}/goals")
+    async def create_life_goal(life_id: str, payload: dict):
+        try:
+            return research_store.add_life_goal(
+                life_id, payload["title"], payload.get("level", 1),
+                payload.get("parent_id"), payload.get("priority", 0.5),
+            )
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/v1/life/{life_id}/research-cycles")
+    async def start_life_research_cycle(life_id: str, payload: dict | None = None):
+        payload = payload or {}
+        try:
+            return research_store.run_life_research_cycle(
+                life_id, payload.get("parent_cycle_id"),
+                int(payload.get("max_depth", 3)),
+            )
+        except KeyError:
+            raise HTTPException(status_code=404, detail="digital life not found")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/v1/life/{life_id}/research-cycles")
+    async def list_life_research_cycles(life_id: str, limit: int = Query(50, ge=1, le=200)):
+        return {"cycles": research_store.life_discovery_history(life_id, limit)}
+
     @app.post("/api/v1/life/{life_id}/deliberate")
     async def deliberate_life(life_id:str):
         life=research_store.get_digital_life(life_id)
