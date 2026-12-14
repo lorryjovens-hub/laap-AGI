@@ -40,3 +40,23 @@ class ResearchJobQueue:
         self.db.execute("UPDATE mug_research_jobs SET status=?,attempt=?,lease_owner=?,lease_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",
             (JobStatus.RUNNING.value,attempt,worker_id,expires.isoformat(),row["job_id"]))
         self.db.commit(); return self.get(row["job_id"])
+
+    def complete(self,job_id,result):
+        self.db.execute("UPDATE mug_research_jobs SET status=?,result_json=?,lease_owner=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",(JobStatus.SUCCEEDED.value,json.dumps(result,sort_keys=True),job_id))
+        self.db.commit(); return self.get(job_id)
+
+    def fail(self,job_id,error):
+        row=self.db.execute("SELECT * FROM mug_research_jobs WHERE job_id=?",(job_id,)).fetchone()
+        if not row: raise KeyError(job_id)
+        status=JobStatus.DEAD_LETTER.value if int(row["attempt"])>=int(row["max_attempts"]) else JobStatus.QUEUED.value
+        self.db.execute("UPDATE mug_research_jobs SET status=?,error=?,lease_owner=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",(status,error,job_id))
+        self.db.commit(); return self.get(job_id)
+
+    def get(self,job_id):
+        row=self.db.execute("SELECT * FROM mug_research_jobs WHERE job_id=?",(job_id,)).fetchone()
+        if not row: raise KeyError(job_id)
+        return self._row(row)
+
+    @staticmethod
+    def _row(row):
+        return ResearchJob(row["job_id"],row["idempotency_key"],row["experiment_id"],JobStatus(row["status"]),int(row["attempt"]),int(row["max_attempts"]),json.loads(row["payload_json"]))
