@@ -32,6 +32,9 @@ from laap_brain.integrator import HermesIntegrator, IntegrationConfig, Cognitive
 from laap.multimodal_runtime.scheduler import StreamPriority, StreamingCognitiveScheduler
 from laap.multimodal_runtime.streaming import StreamChunk
 from laap.multimodal_runtime.cognitive_consumer import RealtimeCognitiveConsumer
+from laap.world_model.runtime import PersistentWorldModelRuntime
+from laap.realtime_cognition.policy import DecisionPolicy
+from laap.nexus_runtime import UnifiedNexusRuntime, SQLiteTrajectoryStore
 
 logger = logging.getLogger("laap.api")
 
@@ -704,10 +707,28 @@ async def handle_duplex(request):
 \n\n# ── 启动 ─────────────────────────────────────────────────────
 
 
+def build_realtime_nexus_runtime():
+    """Build the durable NEXUS runtime used by the production Brain API."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    world = PersistentWorldModelRuntime(STATE_DIR / "nexus-realtime-world.sqlite3")
+    trajectory = SQLiteTrajectoryStore(STATE_DIR / "nexus-realtime-trajectories.sqlite3")
+    return UnifiedNexusRuntime(
+        world=world,
+        policy=DecisionPolicy(),
+        trajectory_store=trajectory,
+    )
+
+
 def create_app(nexus_runtime=None) -> web.Application:
-    """创建 LAAP Brain API；注入 UnifiedNexusRuntime 后启用实时认知闭环。"""
+    """创建 LAAP Brain API；传入 UnifiedNexusRuntime 后启用实时认知闭环。"""
     app = web.Application()
     app["nexus_runtime"] = nexus_runtime
+    if nexus_runtime is not None:
+        async def close_nexus_runtime(_app):
+            nexus_runtime.world.close()
+            if nexus_runtime.trajectory_store is not None:
+                nexus_runtime.trajectory_store.close()
+        app.on_cleanup.append(close_nexus_runtime)
     app.router.add_get("/", handle_root)
     app.router.add_get("/health", handle_health)
     app.router.add_get("/v1/duplex", handle_duplex)
@@ -737,7 +758,9 @@ def main():
     logger.info("Pre-warming LAAP cognitive engines...")
     get_integrator()
 
-    app = create_app()
+    nexus_runtime = build_realtime_nexus_runtime()
+    app = create_app(nexus_runtime=nexus_runtime)
+    logger.info("Realtime NEXUS world model and trajectory stores initialized")
     logger.info(f"LAAP Brain API starting on :{port}")
     logger.info(f"OpenAI-compatible endpoint: http://localhost:{port}/v1")
     web.run_app(app, host="0.0.0.0", port=port)
