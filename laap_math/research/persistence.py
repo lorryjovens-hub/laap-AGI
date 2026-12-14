@@ -353,6 +353,7 @@ class ResearchStore:
         for event in life.events[-1:]:
             self.db.execute("INSERT OR REPLACE INTO mug_life_events(event_id,life_id,phase,event_type,payload_json) VALUES (?,?,?,?,?)",
                 (event.event_id,life_id,event.phase.value,event.event_type,json.dumps(event.payload)))
+            self._persist_life_event(life, event)
         self.db.execute("UPDATE mug_digital_lives SET phase=?,state_json=?,goal=?,world_snapshot_json=?,updated_at=CURRENT_TIMESTAMP WHERE life_id=?",
             (life.state.phase.value,json.dumps(life.state.__dict__,default=str),life.state.active_goal,json.dumps(life.world.snapshot()),life_id))
         self.db.commit(); return life.status()
