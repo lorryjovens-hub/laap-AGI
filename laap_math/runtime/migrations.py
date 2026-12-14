@@ -49,6 +49,7 @@ class MigrationRunner:
             Migration(222, "multidisciplinary_exploration", (root / "schema_v222.sql").read_text()),
             Migration(223, "realtime_media_fabric", (root / "schema_v223.sql").read_text()),
             Migration(224, "scientific_discovery_runtime", (root / "schema_v224.sql").read_text()),
+            Migration(225, "scientific_discovery_dispatch", (root / "schema_v225.sql").read_text()),
             Migration(222, "multidisciplinary_exploration", (root / "schema_v222.sql").read_text()),
         ]
         applied = self.applied()
