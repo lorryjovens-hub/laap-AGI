@@ -18,6 +18,7 @@ from ..digital_life import DigitalResearchLife, SensorySignal, SignalType
 from ..digital_life.persistence import LifePersistence
 from ..multimodal import OutputModality, OutputRequest, MultimodalOutputRouter, OutputPolicy, TextRenderer, SpeechRenderer, ImageRenderer, VideoRenderer, UIStateRenderer, StructuredRenderer
 from ..exploration import ExplorationEngine, MultidisciplinaryPlanner, Domain, ResearchMethod, ResearchQuestion, ExplorationPlan, ExplorationResult
+from laap.scientific_runtime import ScientificExecutionFabric, DeterministicExecutor, ExecutionKind, ResearchWorkerFabric
 
 
 class ResearchStore:
@@ -44,6 +45,13 @@ class ResearchStore:
         self.digital_lives = {}
         self.life_persistence = LifePersistence(self.db)
         self.multimodal = MultimodalOutputRouter([TextRenderer(), SpeechRenderer(), ImageRenderer(), VideoRenderer(), UIStateRenderer(), StructuredRenderer()], OutputPolicy())
+        self.execution_fabric = ScientificExecutionFabric({
+            ExecutionKind.PROOF: DeterministicExecutor(),
+            ExecutionKind.SIMULATION: DeterministicExecutor(),
+            ExecutionKind.BENCHMARK: DeterministicExecutor(),
+            ExecutionKind.EXPERIMENT: DeterministicExecutor(),
+        })
+        self.worker_fabric = ResearchWorkerFabric(self.jobs, self.execution_fabric, self.artifacts)
         self.action_orchestrator = ResearchActionOrchestrator(
             self.jobs, self.emit, record_gate=self.record_evidence_decision
         )
@@ -232,6 +240,43 @@ class ResearchStore:
         self.emit("research.action.requested", RuntimeStage.EXPERIMENT, node_id,
                   {"action":action,"job_id":job.job_id}, trace_id)
         return {"job_id":job.job_id,"trace_id":trace_id,"action":action,"node_id":node_id,"status":job.status.value}
+
+
+    def execute_scientific_job(self, job_id, worker_id="scientific-reference-worker"):
+        """Execute through the unified worker fabric and require Evidence Kernel verification."""
+        job = self.jobs.claim(worker_id, job_id=job_id)
+        if job is None:
+            return {"status": "unavailable", "job_id": job_id}
+        if job.status.value != "running":
+            return {"status": job.status.value, "job_id": job_id}
+        trace_id = str(job.payload.get("trace_id") or f"trace:{uuid.uuid4().hex}")
+        try:
+            result = self.worker_fabric.execute_job(job, worker_id)
+            kernel = self.evidence_kernel.verify(result.evidence)
+            decision = "accept" if kernel.accepted else "reject"
+            decision_id = self.record_evidence_decision(
+                result.evidence["evidence_id"], job_id, decision, kernel.digest,
+                kernel.reasons, trace_id,
+            )
+            enriched = {
+                **result.evidence,
+                "kernel_accepted": kernel.accepted,
+                "kernel_digest": kernel.digest,
+                "kernel_reasons": list(kernel.reasons),
+                "decision_id": decision_id,
+                "trace_id": trace_id,
+            }
+            if kernel.accepted:
+                self.jobs.complete(job_id, enriched)
+                status = "accepted"
+            else:
+                self.jobs.fail(job_id, "evidence kernel rejected: " + ("; ".join(kernel.reasons) or "evidence rejected"))
+                status = "rejected"
+            self.emit("scientific.execution.finalized", RuntimeStage.EVIDENCE, job_id, enriched, trace_id)
+            return {"job_id": job_id, "status": status, "evidence": enriched}
+        except Exception as exc:
+            failed = self.jobs.fail(job_id, str(exc))
+            return {"job_id": job_id, "status": failed.status.value, "error": str(exc)}
 
     def execute_next_research_action(self, worker_id="local-research-worker"):
         result = self.action_orchestrator.execute_next(worker_id)
