@@ -55,6 +55,33 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         return {"fabric":MediaFabric().capabilities(),"telemetry":MediaTelemetry().snapshot()}
 
 
+    @app.post("/api/v1/research/discovery/cycles")
+    async def start_discovery_cycle(payload: dict):
+        required = ("cycle_id", "question_id", "statement", "observations", "gaps")
+        if any(key not in payload for key in required):
+            raise HTTPException(status_code=422, detail=f"required fields: {', '.join(required)}")
+        try:
+            return research_store.start_discovery_cycle(
+                payload["cycle_id"], payload["question_id"], payload["statement"],
+                list(payload["observations"]), list(payload["gaps"]),
+                list(payload.get("domains") or []),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/v1/research/discovery/cycles")
+    async def list_discovery_cycles(question_id: str | None = None, limit: int = 50):
+        if limit < 1 or limit > 200:
+            raise HTTPException(status_code=400, detail="limit must be between 1 and 200")
+        return research_store.discovery_cycles(question_id, limit)
+
+    @app.get("/api/v1/research/workers")
+    async def scientific_workers():
+        return {
+            "production": list(research_store.production_workers.kinds()),
+            "reference": [kind.value for kind in research_store.execution_fabric.executors],
+        }
+
     @app.post("/api/v1/research/jobs/{job_id}/execute-scientific")
     async def execute_scientific_job(job_id:str, worker_id:str="scientific-reference-worker"):
         try:
