@@ -78,6 +78,20 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             "rule": "No performance gain is reported until reproducible benchmark evidence is recorded.",
         }
 
+    @app.get("/api/v1/capability/history")
+    async def capability_history(node_id:str|None=None, limit:int=Query(50,ge=1,le=200)):
+        rows=research_store.capability_history(node_id,limit)
+        for row in rows:
+            row["evidence_refs"]=json.loads(row.pop("evidence_refs_json","[]"))
+        return {"snapshots":rows}
+
+    @app.get("/api/v1/research/provenance")
+    async def research_provenance(node_id:str|None=None, limit:int=Query(100,ge=1,le=500)):
+        rows=research_store.provenance_history(node_id,limit)
+        for row in rows:
+            row["metadata"]=json.loads(row.pop("metadata_json","{}"))
+        return {"provenance":rows}
+
     @app.get("/api/v1/metrics")
     async def metrics():
         return research_store.metrics_snapshot()
