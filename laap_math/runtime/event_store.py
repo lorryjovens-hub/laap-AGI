@@ -66,6 +66,14 @@ class EventStore:
             previous = row["event_hash"]
         return {"trace_id": trace_id, "verified": verified, "events": len(rows), "failures": failures}
 
+    def recent(self, limit: int = 50):
+        """Return the newest runtime events across all research traces."""
+        rows = self.db.execute(
+            "SELECT * FROM mug_runtime_events ORDER BY occurred_at DESC, rowid DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def trace(self, trace_id: str, limit: int = 100):
         rows = self.db.execute("SELECT * FROM mug_runtime_events WHERE trace_id=? ORDER BY occurred_at LIMIT ?", (trace_id, limit)).fetchall()
         return [dict(r) for r in rows]
