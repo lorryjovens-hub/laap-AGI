@@ -29,7 +29,8 @@ except ImportError:
 
 from laap_brain.config import BRAIN_DIR, STATE_DIR, LAAP_ROOT
 from laap_brain.integrator import HermesIntegrator, IntegrationConfig, CognitiveState
-from laap.multimodal_runtime.scheduler import StreamPriority, StreamingCognitiveScheduler\nfrom laap.multimodal_runtime.streaming import StreamChunk
+from laap.multimodal_runtime.scheduler import StreamPriority, StreamingCognitiveScheduler
+from laap.multimodal_runtime.streaming import StreamChunk
 
 logger = logging.getLogger("laap.api")
 
