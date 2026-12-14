@@ -40,6 +40,8 @@ jobs:
           test -x "$LEAN_ROOT/bin/lean"
           echo "$LEAN_ROOT/bin" >> "$GITHUB_PATH"
           echo "LEAN_ROOT=$LEAN_ROOT" >> "$GITHUB_ENV"
+          echo "LEAN_SYSROOT=$LEAN_ROOT" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$LEAN_ROOT/lib/lean:$LEAN_ROOT/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
       - name: Verify toolchain and mathlib pins
         working-directory: formal/lean
         run: |
