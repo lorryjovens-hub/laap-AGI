@@ -15,3 +15,7 @@ __all__ = [
     "UIProgram","AnimationProgram","AudioProgram","SceneProgram",
     "OutputCompiler","DuplexSession","SessionState",
 ]
+
+from .media_fabric import MediaFabric,MediaSession,MediaTrack,MediaTransport,MediaKind,StreamDirection
+from .streaming import StreamChunk,TranscriptEvent,StreamingASR,StreamingTTS,CancellationToken,StreamController
+from .media_observability import MediaMetrics,MediaTelemetry
