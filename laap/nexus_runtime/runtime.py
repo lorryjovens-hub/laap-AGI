@@ -52,6 +52,14 @@ class UnifiedNexusRuntime:
             }
             for relation in snapshot.relations
         )
+        # V6.8 stores a zero-initialized EMA (alpha=0.3). Normalize its
+        # warm-up bias so one high-confidence observation is not reduced to
+        # 30% when projected into V6.7's absolute confidence threshold.
+        confidence = snapshot.confidence
+        if snapshot.version > 0:
+            confidence = min(
+                1.0, confidence / (1.0 - (0.7 ** snapshot.version))
+            )
         return WorldState(
             version=snapshot.version,
             updated_at=snapshot.updated_at,
@@ -60,7 +68,7 @@ class UnifiedNexusRuntime:
             recent_events=snapshot.recent_events,
             source_sequences=snapshot.source_sequences,
             source_timestamps={},
-            confidence=snapshot.confidence,
+            confidence=confidence,
         )
 
     @staticmethod
