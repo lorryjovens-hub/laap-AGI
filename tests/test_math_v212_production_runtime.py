@@ -50,3 +50,27 @@ def test_research_role_is_capability_gated():
         assert False
     except AuthorizationError:
         pass
+
+def test_targeted_claim_only_claims_requested_job():
+    queue = ResearchJobQueue(db())
+    first = queue.enqueue("exp:1", {"seed": 11}, "idem:1")
+    second = queue.enqueue("exp:2", {"seed": 23}, "idem:2")
+    claimed = queue.claim("worker:b", job_id=second.job_id)
+    assert claimed and claimed.job_id == second.job_id
+    assert queue.get(first.job_id).status == JobStatus.QUEUED
+
+
+def test_exhausted_expired_lease_becomes_dead_letter_and_does_not_starve_queue():
+    conn = db()
+    queue = ResearchJobQueue(conn)
+    exhausted = queue.enqueue("exp:old", {}, "idem:old", max_attempts=1)
+    queue.claim("worker:a", job_id=exhausted.job_id, lease_seconds=1)
+    conn.execute(
+        "UPDATE mug_research_jobs SET lease_expires_at='2000-01-01T00:00:00+00:00' WHERE job_id=?",
+        (exhausted.job_id,),
+    )
+    queued = queue.enqueue("exp:new", {}, "idem:new")
+    claimed = queue.claim("worker:b")
+    assert claimed and claimed.job_id == queued.job_id
+    assert queue.get(exhausted.job_id).status == JobStatus.DEAD_LETTER
+
