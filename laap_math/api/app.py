@@ -111,6 +111,10 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         except KeyError:
             raise HTTPException(status_code=404,detail="research job not found")
 
+    @app.get("/api/v1/runtime/events")
+    async def runtime_events(limit:int=Query(50,ge=1,le=200)):
+        return {"events":research_store.events.recent(limit)}
+
     @app.get("/api/v1/runtime/status")
     async def runtime_status():
         h = research_store.runtime_health()
