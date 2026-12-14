@@ -31,6 +31,10 @@ from laap_brain.config import BRAIN_DIR, STATE_DIR, LAAP_ROOT
 from laap_brain.integrator import HermesIntegrator, IntegrationConfig, CognitiveState
 from laap.multimodal_runtime.scheduler import StreamPriority, StreamingCognitiveScheduler
 from laap.multimodal_runtime.streaming import StreamChunk
+from laap.multimodal_runtime.cognitive_consumer import RealtimeCognitiveConsumer
+from laap.world_model.runtime import PersistentWorldModelRuntime
+from laap.realtime_cognition.policy import DecisionPolicy
+from laap.nexus_runtime import UnifiedNexusRuntime, SQLiteTrajectoryStore
 
 logger = logging.getLogger("laap.api")
 
@@ -553,24 +557,64 @@ async def handle_duplex(request):
         "timestamp": time.time(), "payload": {"transport": "websocket", "scheduler": "v1"},
     })
 
+    cognitive_runtime = request.app.get("nexus_runtime")
+    cognitive_consumer = RealtimeCognitiveConsumer(cognitive_runtime) if cognitive_runtime is not None else None
+
     async def dispatch():
         while True:
             item = await scheduler.receive()
             if item is None:
                 return
+            modality = item.chunk.metadata.get("modality", "unknown")
             await send_event({
                 "event": "input.scheduled",
                 "session_id": session_id,
                 "sequence": item.chunk.sequence,
                 "timestamp": time.time(),
                 "payload": {
-                    "modality": item.chunk.metadata.get("modality", "unknown"),
+                    "modality": modality,
                     "priority": item.priority.name.lower(),
                     "aligned_timestamp_ms": item.aligned_timestamp_ms,
                     "payload_bytes": len(item.chunk.payload),
                     "source_sequence": item.chunk.sequence,
                 },
             })
+            if cognitive_consumer is not None:
+                try:
+                    result = await asyncio.to_thread(
+                        cognitive_consumer.consume,
+                        session_id=session_id,
+                        sequence=item.chunk.sequence,
+                        modality=modality,
+                        encoded=item.chunk.payload,
+                    )
+                    await send_event({
+                        "event": "cognitive.state",
+                        "session_id": session_id,
+                        "sequence": item.chunk.sequence,
+                        "timestamp": time.time(),
+                        "payload": {
+                            "world_version": result.world_version,
+                            "observation_applied": result.observation_applied,
+                            "world": result.world,
+                        },
+                    })
+                    await send_event({
+                        "event": "decision.proposed",
+                        "session_id": session_id,
+                        "sequence": item.chunk.sequence,
+                        "timestamp": time.time(),
+                        "payload": result.decision,
+                    })
+                except Exception as exc:
+                    logger.exception("Realtime NEXUS consumer failed")
+                    await send_event({
+                        "event": "cognitive.error",
+                        "session_id": session_id,
+                        "sequence": item.chunk.sequence,
+                        "timestamp": time.time(),
+                        "payload": {"code": "cognitive_consumer_failed", "message": str(exc)[:256]},
+                    })
 
     worker = asyncio.create_task(dispatch(), name=f"laap-duplex-dispatch:{session_id}")
     try:
@@ -592,12 +636,21 @@ async def handle_duplex(request):
             if event == "close":
                 break
             if event == "interrupt":
+                interrupted_session = session_id
                 for stream_id in streams:
                     await scheduler.cancel_stream(stream_id)
-                    await scheduler.reset_stream(stream_id)
                 await send_event({
-                    "event": "interrupt", "session_id": session_id,
+                    "event": "interrupt", "session_id": interrupted_session,
                     "timestamp": time.time(), "payload": {"reason": str(body.get("reason", "user"))[:128]},
+                })
+                # A fresh session namespace prevents post-interrupt sequence
+                # numbers from colliding with the durable world-model event log.
+                session_id = f"duplex:{uuid.uuid4().hex}"
+                streams = {f"{session_id}:{name}" for name in _DUPLEX_MODALITIES}
+                await send_event({
+                    "event": "session.start", "session_id": session_id, "sequence": 0,
+                    "timestamp": time.time(),
+                    "payload": {"transport": "websocket", "scheduler": "v1", "epoch_reset": True},
                 })
                 continue
             if event != "input":
@@ -611,13 +664,24 @@ async def handle_duplex(request):
             if not isinstance(modality, str) or modality not in _DUPLEX_MODALITIES or not isinstance(metadata, dict):
                 await send_event({"event": "error", "payload": {"code": "invalid_input_contract"}})
                 continue
-            if modality in {"camera", "screen"} and (
+            if modality in {"camera", "screen", "sensor"} and (
                 metadata.get("semantic") is not True
                 or not _is_semantic_media_projection(payload)
             ):
                 await send_event({
                     "event": "error",
                     "payload": {"code": "raw_media_not_allowed_on_semantic_duplex"},
+                })
+                continue
+            if modality == "microphone" and (
+                metadata.get("semantic") is not True
+                or not isinstance(payload, dict)
+                or not isinstance(payload.get("text", payload.get("transcript")), str)
+                or _contains_raw_media(payload)
+            ):
+                await send_event({
+                    "event": "error",
+                    "payload": {"code": "transcript_required_raw_audio_not_allowed"},
                 })
                 continue
             try:
@@ -665,9 +729,28 @@ async def handle_duplex(request):
 # ── 启动 ─────────────────────────────────────────────────────
 
 
-def create_app() -> web.Application:
-    """创建 LAAP Brain API 应用。"""
+def build_realtime_nexus_runtime():
+    """Build the durable NEXUS runtime used by the production Brain API."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    world = PersistentWorldModelRuntime(STATE_DIR / "nexus-realtime-world.sqlite3")
+    trajectory = SQLiteTrajectoryStore(STATE_DIR / "nexus-realtime-trajectories.sqlite3")
+    return UnifiedNexusRuntime(
+        world=world,
+        policy=DecisionPolicy(),
+        trajectory_store=trajectory,
+    )
+
+
+def create_app(nexus_runtime=None) -> web.Application:
+    """创建 LAAP Brain API；传入 UnifiedNexusRuntime 后启用实时认知闭环。"""
     app = web.Application()
+    app["nexus_runtime"] = nexus_runtime
+    if nexus_runtime is not None:
+        async def close_nexus_runtime(_app):
+            nexus_runtime.world.close()
+            if nexus_runtime.trajectory_store is not None:
+                nexus_runtime.trajectory_store.close()
+        app.on_cleanup.append(close_nexus_runtime)
     app.router.add_get("/", handle_root)
     app.router.add_get("/health", handle_health)
     app.router.add_get("/v1/duplex", handle_duplex)
@@ -697,7 +780,9 @@ def main():
     logger.info("Pre-warming LAAP cognitive engines...")
     get_integrator()
 
-    app = create_app()
+    nexus_runtime = build_realtime_nexus_runtime()
+    app = create_app(nexus_runtime=nexus_runtime)
+    logger.info("Realtime NEXUS world model and trajectory stores initialized")
     logger.info(f"LAAP Brain API starting on :{port}")
     logger.info(f"OpenAI-compatible endpoint: http://localhost:{port}/v1")
     web.run_app(app, host="0.0.0.0", port=port)

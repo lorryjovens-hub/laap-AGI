@@ -31,3 +31,6 @@ __all__ += [
     "StreamPriority", "ScheduledChunk", "SchedulerMetrics", "MediaClockAligner",
     "StreamingCognitiveScheduler",
 ]
+
+from .cognitive_consumer import CognitiveDispatchResult, RealtimeCognitiveConsumer
+__all__ += ["CognitiveDispatchResult", "RealtimeCognitiveConsumer"]
