@@ -36,6 +36,10 @@ adapters; it is not coupled directly into the generic runtime's internals.
   provenance, previous digest, and digest.
 - CognitiveCycleResult: one structured result joining observation acceptance,
   world snapshot, optional predictions, decision, and trace records.
+- MultimodalObservationAdapter: maps the existing FusedObservation output to
+  V6.7 ObservationEvent without copying frame payloads.
+- ResearchTrajectoryAdapter: records MUG ScientificCycle summaries and evidence
+  references into the same hash-chained trajectory ledger.
 
 ## Critical integration invariant
 
@@ -51,8 +55,10 @@ decision policy.
 - This runtime does not invoke tools, devices, wallets, browsers, robot
   actuators, or production mutation adapters.
 - Prediction output is informational and carries its baseline provenance.
-- Raw media is not copied into the trajectory; only semantic metadata and
-  opaque artifact references are recorded.
+- Raw media is not copied into the trajectory; the multimodal adapter emits
+  semantic entity/relation data and opaque artifact references only.
+- MUG question text is represented by a digest in the shared trajectory;
+  evidence identifiers and research state are retained for traceability.
 - High-risk actions still require the separate capability/policy/worker/sandbox/
   human-approval boundary described in the architecture plans.
 
@@ -63,8 +69,8 @@ decision policy.
 2. Trajectory records are durable and hash-chained, but this phase does not
    yet provide a signed identity envelope, multi-tenant authorization, or
    tamper-proof external anchoring.
-3. MUG integration is intentionally adapter-based; a dedicated
-   ResearchTrajectory adapter and evidence-gate conformance tests are next.
+3. MUG cycles now have a shared trajectory adapter; evidence-gate
+   conformance tests and formal-verification promotion policy remain next.
 4. Media transport contracts exist, but production WebRTC signaling, codec
    negotiation, streaming perception inference, and backpressure deployment
    must be verified separately.
