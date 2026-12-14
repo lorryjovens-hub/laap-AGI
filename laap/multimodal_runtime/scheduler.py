@@ -36,6 +36,7 @@ class SchedulerMetrics:
     dropped_video: int = 0
     dropped_bulk: int = 0
     evicted_video: int = 0
+    evicted_bulk: int = 0
     rejected_cancelled: int = 0
     rejected_sequence: int = 0
     queue_wait_ms_total: int = 0
@@ -200,6 +201,12 @@ class StreamingCognitiveScheduler:
                     if chunk.stream_id in self._cancelled:
                         self.metrics.rejected_cancelled += 1
                         return False
+                    # Condition.wait_for releases the lock. Another producer
+                    # may have advanced this stream while we were waiting.
+                    latest = self._last_sequence.get(chunk.stream_id, -1)
+                    if chunk.sequence <= latest:
+                        self.metrics.rejected_sequence += 1
+                        raise ValueError("chunk sequence must increase strictly per stream")
 
             self._items.append(incoming)
             self._last_sequence[chunk.stream_id] = chunk.sequence
