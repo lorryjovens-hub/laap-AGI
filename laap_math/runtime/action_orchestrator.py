@@ -7,6 +7,7 @@ from .models import RuntimeStage
 from .policy import SandboxPolicy
 from .worker import LocalWorkerExecutor, WorkerCapability, WorkerKind
 from .domain_workers import DomainWorkerRegistry
+from .evidence_gate import EvidenceVerificationGate, GateDecision
 
 @dataclass(frozen=True)
 class ActionResult:
@@ -18,7 +19,7 @@ class ActionResult:
 class ResearchActionOrchestrator:
     ALLOWED=frozenset({"explore","prove","research","benchmark","verify"})
     def __init__(self,jobs:ResearchJobQueue,emit:Callable[...,Any],domain_workers=None):
-        self.jobs=jobs; self.emit=emit; self.domain_workers=domain_workers or DomainWorkerRegistry()
+        self.jobs=jobs; self.emit=emit; self.domain_workers=domain_workers or DomainWorkerRegistry(); self.evidence_gate=EvidenceVerificationGate()
     def execute_next(self,worker_id="local-research-worker"):
         job=self.jobs.claim(worker_id)
         if job is None: return None
@@ -45,10 +46,14 @@ class ResearchActionOrchestrator:
             if action not in self.ALLOWED: raise ValueError("unsupported research action: "+action)
             policy=SandboxPolicy(); policy.validate()
             evidence=await self.domain_workers.execute(action,job.job_id,job.payload,worker_id)
-            if evidence.get("status") == "failed": self.jobs.fail(job.job_id,evidence.get("message","domain verification failed"))
-            else: self.jobs.complete(job.job_id,evidence)
-            self.emit("research.domain.completed",RuntimeStage.EVIDENCE,job.job_id,{"action":action,"evidence":evidence},trace_id)
-            return ActionResult(job.job_id,action,evidence.get("status","succeeded"),evidence)
+            gate=self.evidence_gate.evaluate(evidence)
+            evidence={**evidence,"gate_decision":gate.decision.value,"evidence_digest":gate.digest,"gate_reasons":list(gate.reasons)}
+            if gate.decision == GateDecision.REJECT:
+                self.jobs.fail(job.job_id,"evidence gate rejected: "+"; ".join(gate.reasons))
+            else:
+                self.jobs.complete(job.job_id,evidence)
+            self.emit("research.evidence.gated",RuntimeStage.EVIDENCE,job.job_id,{"action":action,"decision":gate.decision.value,"evidence":evidence},trace_id)
+            return ActionResult(job.job_id,action,gate.decision.value,evidence)
         except Exception as exc:
             failed=self.jobs.fail(job.job_id,str(exc))
             self.emit("research.domain.failed",RuntimeStage.EVIDENCE,job.job_id,{"action":action,"error":str(exc),"status":failed.status.value},trace_id)
