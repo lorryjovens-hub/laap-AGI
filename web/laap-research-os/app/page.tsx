@@ -15,6 +15,8 @@ type ResearchJob={job_id:string;experiment_id:string;status:string;attempts:numb
 type ResearchEvent={event_id:string;event_type:string;stage:string;subject_id:string;occurred_at:string;trace_id:string};
 type AgentPresence={agent_id:string;role:string;stage:string;status:string;subject_id:string|null;last_event_at:string|null;trace_id:string|null};
 type MotionEvent={event_id:string;kind:string;stage:string;subject_id:string;trace_id:string};
+type MUGNode={node_id:string;kind:string;label:string;canonical_id:string;status:string;revision:string};
+type MUGEdge={source:string;target:string;kind:string;weight:number;revision:string};
 
 const fallback:Dashboard={entities:{total:1248,by_type:{THEOREM:382,OBJECT:214,STRUCTURE:176,PROBLEM:91},by_status:{VERIFIED:612,OPEN:304,PROPOSED:227,DISPROVED:105}},edges:3842,memory_items:486};
 const modules:{label:string;title:string;desc:string;icon:LucideIcon;visual:string}[]=[
@@ -38,6 +40,9 @@ export default function Home(){
  const [events,setEvents]=useState<ResearchEvent[]>([]);
  const [agents,setAgents]=useState<AgentPresence[]>([]);
  const [motionEvents,setMotionEvents]=useState<MotionEvent[]>([]);
+ const [universeNodes,setUniverseNodes]=useState<MUGNode[]>([]);
+ const [universeEdges,setUniverseEdges]=useState<MUGEdge[]>([]);
+ const [activeNode,setActiveNode]=useState<string|null>(null);
  const [hits,setHits]=useState<Hit[]>([]);
  const [selected,setSelected]=useState<Hit|null>(null);
  const [apps,setApps]=useState<AppCandidate[]>([]);
@@ -64,6 +69,7 @@ export default function Home(){
    fetch("/api/v1/runtime/events?limit=8").then(r=>r.ok?r.json():null).then(x=>x&&setEvents(x.events||[])).catch(()=>{});
    fetch("/api/v1/research/agents?limit=100").then(r=>r.ok?r.json():null).then(x=>x&&setAgents(x.agents||[])).catch(()=>{});
    fetch("/api/v1/runtime/events?limit=20").then(r=>r.ok?r.json():null).then(x=>x&&setMotionEvents((x.events||[]).map((e:ResearchEvent)=>({event_id:e.event_id,kind:e.event_type,stage:e.stage,subject_id:e.subject_id,trace_id:e.trace_id})))).catch(()=>{});
+   fetch("/api/v1/mug/universe?limit=180").then(r=>r.ok?r.json():null).then(x=>{if(x){setUniverseNodes(x.nodes||[]);setUniverseEdges(x.edges||[]);}}).catch(()=>{});
   };
   const timer=window.setInterval(refresh,5000);
   return()=>window.clearInterval(timer);
@@ -158,8 +164,15 @@ export default function Home(){
   </Reveal>
 
   <Reveal>
-   <section className="universe glass"><SectionHead eyebrow="LIVE OBSERVABILITY" title="Mathematical Universe" text="Canonical entities, relations and verification state." icon={Network} pill={data.entities.total.toLocaleString()+" entities"}/>
-    <div className="viz"><div className="orbit o1"/><div className="orbit o2"/><div className="core"><Network size={25}/><span>RESEARCH<br/>GRAPH</span></div>{["Number Theory","Algebra","Analysis","Topology","Geometry","Logic"].map((n,i)=><motion.button key={n} className={"node p"+i} onClick={()=>setQ(n)} whileHover={reduced?{}:{scale:1.08}}>{n}</motion.button>)}</div>
+   <section className="universe glass universe2">
+    <SectionHead eyebrow="MUG · MATHEMATICAL UNIVERSE 2.0" title="A living map of mathematical knowledge." text="The universe is now projected from the MUG graph API. Research activity highlights the objects currently touched by the runtime." icon={Network} pill={universeNodes.length?universeNodes.length.toLocaleString()+" live nodes":"loading graph"}/>
+    <div className="universeStage">
+      <div className="universeGrid"/><div className="universeAura"/><div className="orbit o1"/><div className="orbit o2"/>
+      <div className="universeCore"><Network size={23}/><span>MUG<br/><b>KNOWLEDGE CORE</b></span></div>
+      <svg className="graphLinks" viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true">{universeEdges.slice(0,80).map((e,i)=>{const s=universeNodes.find(n=>n.node_id===e.source),t=universeNodes.find(n=>n.node_id===e.target);if(!s||!t)return null;const a=(stablePoint(s.node_id,i)),b=(stablePoint(t.node_id,i+7));return <line key={e.source+e.target+i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={activeNode&&(e.source===activeNode||e.target===activeNode)?"link activeLink":"link"}/>})}</svg>
+      {universeNodes.slice(0,42).map((n,i)=>{const p=stablePoint(n.node_id,i);const active=activeNode===n.node_id;return <motion.button key={n.node_id} className={"graphNode "+(active?"selected":"")+" "+n.kind} style={{left:p.x+"%",top:p.y+"%"}} onClick={()=>{setActiveNode(n.node_id);setQ(n.label)}} whileHover={reduced?{}:{scale:1.18}} transition={spring}><span className="graphDot"/><b>{n.label||n.node_id}</b><small>{n.kind} · {n.status}</small></motion.button>})}
+    </div>
+    <AnimatePresence>{activeNode&&<motion.div className="universeInspector glass" initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,y:10}}>{(()=>{const n=universeNodes.find(x=>x.node_id===activeNode);return n?<><div><span className="tag">{n.kind.toUpperCase()}</span><b>{n.label}</b></div><small>{n.canonical_id} · {n.status} · revision {n.revision}</small><button onClick={()=>setActiveNode(null)} aria-label="Close node inspector"><CheckCircle2 size={14}/></button></>:null})()}</motion.div></AnimatePresence>
    </section>
   </Reveal>
 
@@ -171,6 +184,8 @@ export default function Home(){
   <AnimatePresence>{selected&&<motion.button className="detail glass" onClick={()=>setSelected(null)} initial={{opacity:0,y:20}} animate={{opacity:1,y:0}} exit={{opacity:0,y:20}}><b>{selected.name}</b><span>{selected.entity_type} · {selected.status}</span><small>{selected.reason}</small></motion.button>}</AnimatePresence>
  </main>
 }
+
+function stablePoint(id:string,index:number){let h=0;for(let i=0;i<id.length;i++)h=(h*31+id.charCodeAt(i))>>>0;const x=8+((h+index*17)%84),y=10+(((h>>>7)+index*29)%78);return{x,y}}
 
 function motionLabel(kind:string){const k=kind.toLowerCase();if(k.includes("verified"))return "Verification confirmed";if(k.includes("started"))return "Research trajectory started";if(k.includes("failed"))return "Research attention required";if(k.includes("queued"))return "Experiment queued";if(k.includes("claimed"))return "Worker claimed experiment";if(k.includes("accepted"))return "Evidence accepted";return "Research event";}\n\nfunction CommandPalette({open,close,search}:{open:boolean;close:()=>void;search:(value:string)=>void}){
  const actions=[
