@@ -19,6 +19,7 @@ from ..digital_life.persistence import LifePersistence
 from ..multimodal import OutputModality, OutputRequest, MultimodalOutputRouter, OutputPolicy, TextRenderer, SpeechRenderer, ImageRenderer, VideoRenderer, UIStateRenderer, StructuredRenderer
 from ..exploration import ExplorationEngine, MultidisciplinaryPlanner, Domain, ResearchMethod, ResearchQuestion, ExplorationPlan, ExplorationResult
 from laap.scientific_runtime import (ScientificExecutionFabric, DeterministicExecutor, ExecutionKind, ResearchWorkerFabric, ProductionWorkerRegistry, EndToEndDiscoveryCycle, AutonomousScientificScheduler)
+from laap.scientific_runtime.learning_core import ScientificLearningCore, RecursiveDiscoveryPolicy
 
 
 class ResearchStore:
@@ -54,6 +55,9 @@ class ResearchStore:
         self.production_workers = ProductionWorkerRegistry()
         self.discovery_cycle = EndToEndDiscoveryCycle(self)
         self.autonomous_scheduler = AutonomousScientificScheduler(self)
+        self.learning_core = ScientificLearningCore(
+            self.db, self.capability_ledger, self.hypothesis_engine, RecursiveDiscoveryPolicy()
+        )
         self.worker_fabric = ResearchWorkerFabric(self.jobs, self.execution_fabric, self.artifacts)
         self.action_orchestrator = ResearchActionOrchestrator(
             self.jobs, self.emit, record_gate=self.record_evidence_decision
@@ -314,6 +318,45 @@ class ResearchStore:
         else:
             rows = self.db.execute("SELECT * FROM mug_scientific_learning_events ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [dict(row) for row in rows]
+
+
+    def scientific_memory(self, query=None, kind=None, tag=None, limit=50):
+        return self.learning_core.recall(query=query, kind=kind, tag=tag, limit=limit)
+
+    def scientific_learning_status(self):
+        return self.learning_core.status()
+
+    def propose_next_hypotheses(self, problem_id, observations=(), gaps=(), cycle_depth=0):
+        hypotheses = self.learning_core.propose_next_hypotheses(
+            problem_id=problem_id, observations=observations, gaps=gaps,
+            cycle_depth=cycle_depth,
+        )
+        return [h.__dict__ for h in hypotheses]
+
+    def link_discovery_cycles(self, parent_cycle_id, child_cycle_id,
+                              parent_hypothesis_id=None, child_hypothesis_id=None,
+                              depth=1):
+        if depth < 1:
+            raise ValueError("discovery link depth must be >= 1")
+        if depth > self.learning_core.policy.max_depth:
+            raise ValueError("discovery depth exceeds recursive discovery policy")
+        self.db.execute(
+            "INSERT OR REPLACE INTO mug_scientific_discovery_links "
+            "(parent_cycle_id,child_cycle_id,parent_hypothesis_id,child_hypothesis_id,depth) "
+            "VALUES (?,?,?,?,?)",
+            (parent_cycle_id, child_cycle_id, parent_hypothesis_id,
+             child_hypothesis_id, depth),
+        )
+        self.db.commit()
+        return {"parent_cycle_id": parent_cycle_id, "child_cycle_id": child_cycle_id, "depth": depth}
+
+    def recursive_discovery_status(self, cycle_id):
+        row = self.db.execute(
+            "SELECT COALESCE(MAX(depth),0) AS depth, COUNT(*) AS children "
+            "FROM mug_scientific_discovery_links WHERE parent_cycle_id=?",
+            (cycle_id,),
+        ).fetchone()
+        return dict(row)
 
     def execute_scientific_job(self, job_id, worker_id="scientific-reference-worker"):
         """Execute through the unified worker fabric and require Evidence Kernel verification."""
