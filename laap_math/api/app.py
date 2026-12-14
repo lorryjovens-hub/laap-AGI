@@ -100,7 +100,7 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             raise HTTPException(status_code=404,detail="research job not found")
         if row["status"] not in {JobStatus.QUEUED.value,JobStatus.RUNNING.value}:
             raise HTTPException(status_code=409,detail="research job is not executable")
-        result=research_store.execute_next_research_action(worker_id)
+        result=await research_store.execute_next_domain_action(worker_id)
         if result is None or result.get("job_id") != job_id:
             raise HTTPException(status_code=409,detail="job was not claimed")
         return result
