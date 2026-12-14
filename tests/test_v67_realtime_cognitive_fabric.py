@@ -67,10 +67,10 @@ class TestRealtimeCognitiveFabric(unittest.TestCase):
 
     def test_invalid_confidence_rejected(self):
         with self.assertRaises(ValueError):
-            self.runtime.observe(self.event(). __class__(
+            ObservationEvent(
                 event_id="bad", source_id="cam", modality="video",
                 observed_at=1, sequence=1, confidence=1.2
-            ))
+            ).validate()
 
 
 if __name__ == "__main__":
