@@ -100,9 +100,9 @@ class StreamingCognitiveScheduler:
     metrics: SchedulerMetrics = field(default_factory=SchedulerMetrics, init=False)
 
     def __post_init__(self) -> None:
-        if isinstance(self.max_queue, bool) or self.max_queue < 1:
+        if isinstance(self.max_queue, bool) or not isinstance(self.max_queue, int) or self.max_queue < 1:
             raise ValueError("max_queue must be a positive integer")
-        if isinstance(self.max_high_priority_burst, bool) or self.max_high_priority_burst < 1:
+        if isinstance(self.max_high_priority_burst, bool) or not isinstance(self.max_high_priority_burst, int) or self.max_high_priority_burst < 1:
             raise ValueError("max_high_priority_burst must be a positive integer")
         if not math.isfinite(self.producer_wait_timeout) or self.producer_wait_timeout <= 0:
             raise ValueError("producer_wait_timeout must be finite and positive")
