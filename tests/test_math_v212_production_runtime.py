@@ -16,9 +16,9 @@ def db():
 
 def test_migrations_are_explicit_and_idempotent():
     conn = db()
-    assert [r[0] for r in conn.execute("SELECT version FROM mug_schema_migrations ORDER BY version")] == [210, 211, 212]
-    assert MigrationRunner(conn).upgrade() == 212
-    assert conn.execute("SELECT COUNT(*) FROM mug_schema_migrations").fetchone()[0] == 3
+    assert [r[0] for r in conn.execute("SELECT version FROM mug_schema_migrations ORDER BY version")] == [210, 211, 212, 213, 214]
+    assert MigrationRunner(conn).upgrade() == 214
+    assert conn.execute("SELECT COUNT(*) FROM mug_schema_migrations").fetchone()[0] == 5
 
 
 def test_job_idempotency_and_retry():
