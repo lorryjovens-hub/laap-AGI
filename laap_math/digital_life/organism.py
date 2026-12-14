@@ -8,6 +8,7 @@ from .autonomy import AutonomyController
 from .cognition import SelfModel, AttentionSystem, ReflectionEngine
 from .goals import GoalHierarchy
 from .runtime import LifeRuntime
+from ..cognitive_kernel import CognitiveKernel
 
 class DigitalResearchLife:
     """An engineered research organism: perception → world model → homeostasis → deliberation → bounded action → learning."""
@@ -16,7 +17,7 @@ class DigitalResearchLife:
         self.world=ResearchWorldModel(); self.autonomy=AutonomyController()
         self.state=LifeState(); self.events=[]
         self.self_model=SelfModel(identity=life_id,capabilities={"observe","remember","hypothesize","plan_research"},limitations={"no_direct_production_mutation"})
-        self.attention=AttentionSystem(); self.reflection=ReflectionEngine(); self.goals=GoalHierarchy(); self.runtime=LifeRuntime()
+        self.attention=AttentionSystem(); self.reflection=ReflectionEngine(); self.goals=GoalHierarchy(); self.runtime=LifeRuntime(); self.cognitive_kernel=CognitiveKernel()
     def ingest(self,signal:SensorySignal):
         self.perception.ingest(signal); self.world.observe(signal)
         self.attention.select(self.perception.salient(), goal_relevance=.7)
@@ -44,6 +45,9 @@ class DigitalResearchLife:
         self._event("learning",content)
     def reflect(self):
         return self.reflection.reflect(self.events,self.world.snapshot(),self.state)
+
+    def cognitive_cycle(self):
+        return self.cognitive_kernel.cycle(self)
 
     def step(self):
         intent=self.deliberate()
