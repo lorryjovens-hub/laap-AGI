@@ -38,6 +38,7 @@ export default function Page() {
   const [mode, setMode] = useState<VizMode>("overview");
   const [hud, setHud] = useState(true);
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const [lastGesture, setLastGesture] = useState("—");
   const mount = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -66,7 +67,7 @@ export default function Page() {
       else if (type === "asr.partial") d.send("microphone", payload, { asr: true, final: false });
     });
     d.connect().catch(() => setError("WebSocket 连接不可用；本地视觉交互仍可使用"));
-    return () => { gestureStop.current?.(); d.close(); stream?.getTracks().forEach(t => t.stop()); };
+    return () => { gestureStop.current?.(); d.close(); streamRef.current?.getTracks().forEach(t => t.stop()); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -94,6 +95,7 @@ export default function Page() {
     try {
       const s = await requestCamera();
       setStream(s);
+      streamRef.current = s;
       if (video.current) { video.current.srcObject = s; await video.current.play(); }
       setCameraOn(true);
       setError("");
@@ -103,7 +105,7 @@ export default function Page() {
   const stopCamera = () => {
     gestureStop.current?.(); gestureStop.current = null;
     stream?.getTracks().forEach(t => t.stop());
-    setStream(null); setCameraOn(false); setGestureOn(false); setGesture(null);
+    setStream(null); streamRef.current = null; setCameraOn(false); setGestureOn(false); setGesture(null);
     if (video.current) video.current.srcObject = null;
     const ctx = overlay.current?.getContext("2d");
     if (ctx && overlay.current) ctx.clearRect(0, 0, overlay.current.width, overlay.current.height);
