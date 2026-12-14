@@ -380,7 +380,11 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
             tech={"hypotheses":0,"benchmarks":0,"measured_deltas":len(deltas),"best_delta":best,"status":catalog.get("status","awaiting_benchmarks")}
         except Exception:
             tech={"hypotheses":0,"benchmarks":0,"measured_deltas":0,"best_delta":None,"status":"awaiting_benchmarks"}
-        return {"node":{"node_id":node.node_id,"kind":node.kind.value,"label":node.label,"canonical_id":node.canonical_id,"status":node.status,"revision":node.revision},"relations":{"nodes":[{"node_id":n.node_id,"kind":n.kind.value,"label":n.label,"canonical_id":n.canonical_id,"status":n.status,"revision":n.revision} for n in related_nodes],"edges":[{"source":e.source,"target":e.target,"kind":e.kind.value,"weight":e.weight,"revision":e.revision} for e in related_edges]},"research":{"events":related_events,"agents":agent_rows},"proof":{"formal_status":"Evidence-linked verification state","verified":verified,"failed":failed},"technology":tech}
+        cap=research_store.capability_history(node_id,20)
+        prov=research_store.provenance_history(node_id,40)
+        for row in cap: row["evidence_refs"]=json.loads(row.pop("evidence_refs_json","[]"))
+        for row in prov: row["metadata"]=json.loads(row.pop("metadata_json","{}"))
+        return {"node":{"node_id":node.node_id,"kind":node.kind.value,"label":node.label,"canonical_id":node.canonical_id,"status":node.status,"revision":node.revision},"relations":{"nodes":[{"node_id":n.node_id,"kind":n.kind.value,"label":n.label,"canonical_id":n.canonical_id,"status":n.status,"revision":n.revision} for n in related_nodes],"edges":[{"source":e.source,"target":e.target,"kind":e.kind.value,"weight":e.weight,"revision":e.revision} for e in related_edges]},"research":{"events":related_events,"agents":agent_rows},"proof":{"formal_status":"Evidence-linked verification state","verified":verified,"failed":failed},"technology":tech,"capability":cap,"provenance":prov}
 
     @app.get("/api/v1/mug/snapshot")
     async def mug_snapshot(graph_revision:str="live"):
