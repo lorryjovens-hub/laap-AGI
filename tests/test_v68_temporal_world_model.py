@@ -70,6 +70,30 @@ class TestTemporalWorldModel(unittest.TestCase):
             self.assertIn("robot", recovered.model.snapshot.entities)
             recovered.close()
 
+    def test_persistent_runtime_rejects_stale_sequence_before_logging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "world.db"
+            runtime = PersistentWorldModelRuntime(db)
+            self.assertTrue(runtime.observe(event("e1", 2, 2.0, {"x": {"v": 2}}))["applied"])
+            self.assertFalse(runtime.observe(event("late", 1, 3.0, {"x": {"v": 1}}))["applied"])
+            runtime.close()
+            recovered = PersistentWorldModelRuntime(db)
+            self.assertEqual(recovered.model.snapshot.version, 1)
+            self.assertEqual(recovered.model.snapshot.entities["x"].attributes["v"], 2)
+            recovered.close()
+
+    def test_replay_preserves_ingestion_order_across_clock_skew(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "world.db"
+            runtime = PersistentWorldModelRuntime(db)
+            runtime.observe(event("e1", 1, 20.0, {"x": {"v": 1}}))
+            runtime.observe(event("e2", 2, 10.0, {"x": {"v": 2}}))
+            runtime.close()
+            recovered = PersistentWorldModelRuntime(db)
+            self.assertEqual(recovered.model.snapshot.entities["x"].attributes["v"], 2)
+            self.assertEqual(recovered.model.snapshot.source_sequences["camera:front"], 2)
+            recovered.close()
+
     def test_prediction_horizon_is_bounded(self):
         model = TemporalWorldModel()
         model.apply(event("e1", 1, 1.0, {"x": {"position": [0]}}))
