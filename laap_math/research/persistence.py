@@ -67,5 +67,30 @@ class ResearchStore:
         ).fetchone()
         return dict(row)
 
+    def record_capability_snapshot(self, snapshot_id, node_id, benchmark_id, metric, baseline_score, candidate_score, absolute_delta, relative_delta, confidence, evidence_refs=(), trace_id=None):
+        self.db.execute("INSERT OR REPLACE INTO mug_capability_snapshots (snapshot_id,node_id,benchmark_id,metric,baseline_score,candidate_score,absolute_delta,relative_delta,confidence,evidence_refs_json,trace_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (snapshot_id,node_id,benchmark_id,metric,baseline_score,candidate_score,absolute_delta,relative_delta,confidence,json.dumps(list(evidence_refs)),trace_id))
+        self.db.commit()
+        self.emit("capability.snapshot.recorded", RuntimeStage.EVIDENCE, snapshot_id, {"node_id":node_id,"benchmark_id":benchmark_id,"relative_delta":relative_delta,"confidence":confidence}, trace_id)
+        return snapshot_id
+
+    def capability_history(self, node_id=None, limit=50):
+        if node_id:
+            rows=self.db.execute("SELECT * FROM mug_capability_snapshots WHERE node_id=? ORDER BY created_at DESC LIMIT ?",(node_id,limit)).fetchall()
+        else:
+            rows=self.db.execute("SELECT * FROM mug_capability_snapshots ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
+        return [dict(x) for x in rows]
+
+    def record_provenance(self, provenance_id, node_id, stage, subject_id, event_id=None, trace_id=None, artifact_id=None, evidence_digest=None, metadata=None):
+        self.db.execute("INSERT OR REPLACE INTO mug_research_provenance (provenance_id,node_id,stage,subject_id,event_id,trace_id,artifact_id,evidence_digest,metadata_json) VALUES (?,?,?,?,?,?,?,?,?)",(provenance_id,node_id,stage,subject_id,event_id,trace_id,artifact_id,evidence_digest,json.dumps(metadata or {})))
+        self.db.commit()
+        return provenance_id
+
+    def provenance_history(self, node_id=None, limit=100):
+        if node_id:
+            rows=self.db.execute("SELECT * FROM mug_research_provenance WHERE node_id=? ORDER BY created_at DESC LIMIT ?",(node_id,limit)).fetchall()
+        else:
+            rows=self.db.execute("SELECT * FROM mug_research_provenance ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
+        return [dict(x) for x in rows]
+
     def metrics_snapshot(self):
         return self.metrics.snapshot()
