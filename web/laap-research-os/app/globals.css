@@ -134,3 +134,20 @@ button{color:inherit}
 .commandList button:hover>svg{color:#aeeaff;transform:translate(2px,-2px)}
 .commandFooter{display:flex;justify-content:space-between;gap:15px;padding:12px 16px;border-top:1px solid rgba(255,255,255,.06);color:#5f707e;font-size:8px;letter-spacing:.08em}
 @media(max-width:700px){.commandTrigger span,.commandTrigger kbd{display:none}.commandTrigger{width:40px;padding:0;justify-content:center}.topActions{gap:7px}.commandBackdrop{padding:8vh 12px 20px}.commandPalette{border-radius:20px}.commandFooter span:last-child{display:none}}
+
+
+/* V2.13 live research timeline */
+.timelinePanel{overflow:hidden}
+.timeline{position:relative;display:grid;gap:2px;margin-top:18px;padding:4px 0}
+.timelineItem{position:relative;display:grid;grid-template-columns:28px 1fr;min-height:74px}
+.timelineRail{position:relative;display:flex;justify-content:center}
+.timelineRail:before{content:"";position:absolute;top:0;bottom:-2px;width:1px;background:linear-gradient(180deg,rgba(145,228,255,.34),rgba(145,228,255,.04))}
+.timelineRail i{position:relative;z-index:1;margin-top:12px;width:8px;height:8px;border-radius:50%;background:#b8ecff;box-shadow:0 0 0 5px rgba(145,228,255,.055),0 0 16px rgba(145,228,255,.55)}
+.timelineBody{margin:0 0 8px;padding:12px 14px;border:1px solid rgba(255,255,255,.06);border-radius:14px;background:rgba(255,255,255,.018);transition:background .2s ease,border-color .2s ease,transform .2s ease}
+.timelineBody:hover{background:rgba(145,228,255,.035);border-color:rgba(145,228,255,.13);transform:translateX(3px)}
+.timelineBody>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.timelineBody b{font-size:9px;letter-spacing:.09em;color:#b9d4e1}
+.timelineBody span{font-size:9px;color:#647684;font-variant-numeric:tabular-nums}
+.timelineBody p{margin:7px 0 4px;font-size:12px;color:#e5f3f8}
+.timelineBody small{font-size:8px;letter-spacing:.08em;color:#60727f}
+@media(max-width:700px){.timelineBody{padding:11px}.timelineBody p{font-size:11px}.timelineBody>div{align-items:flex-start}.timelineBody span{white-space:nowrap}}
