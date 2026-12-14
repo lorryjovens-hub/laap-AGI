@@ -20,8 +20,13 @@ const MODES: VizMode[] = ["overview", "perception", "world", "trajectory"];
 const MODE_LABELS: Record<VizMode, string> = {
   overview: "总览", perception: "多模态感知", world: "世界状态", trajectory: "认知轨迹",
 };
-const wsUrl = () => typeof window === "undefined" ? "" :
-  (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/v1/life/living-research/duplex";
+const wsUrl = () => {
+  if (typeof window === "undefined") return "";
+  const configured = process.env.NEXT_PUBLIC_LAAP_WS_URL;
+  if (configured) return configured;
+  const protocol = location.protocol === "https:" ? "wss://" : "ws://";
+  return protocol + location.hostname + ":11530/v1/duplex";
+};
 
 export default function Page() {
   const [connected, setConnected] = useState(false);
