@@ -19,3 +19,6 @@ __all__ = [
 from .media_fabric import MediaFabric,MediaSession,MediaTrack,MediaTransport,MediaKind,StreamDirection
 from .streaming import StreamChunk,TranscriptEvent,StreamingASR,StreamingTTS,CancellationToken,StreamController
 from .media_observability import MediaMetrics,MediaTelemetry
+
+from .intelligence import RealtimeMediaCycle, RealtimeMediaIntelligence
+__all__ += ["RealtimeMediaCycle", "RealtimeMediaIntelligence"]
