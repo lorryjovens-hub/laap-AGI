@@ -76,6 +76,8 @@ class TestNexusRuntimeIntegration(unittest.TestCase):
         self.assertTrue(first.observation_applied)
         self.assertFalse(duplicate.observation_applied)
         self.assertEqual(duplicate.world_snapshot.version, 1)
+        self.assertEqual(duplicate.decision.status, "defer")
+        self.assertIsNone(duplicate.decision.intent)
 
     def test_trajectory_is_durable_and_hash_chain_verifies(self):
         self.runtime.cycle(
