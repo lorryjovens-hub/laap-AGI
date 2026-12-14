@@ -40,7 +40,7 @@ When the bounded queue is full:
 
 ## Observability
 
-The snapshot exposes accepted/delivered counts, video and bulk drops, video evictions, cancellation and sequence rejections, queue depth, high-water mark, and mean queue wait.
+The snapshot exposes accepted/delivered counts, video and bulk drops, video and bulk evictions, cancellation and sequence rejections, queue depth, high-water mark, and mean queue wait.
 
 ## Safety and data boundaries
 
