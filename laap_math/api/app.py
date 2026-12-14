@@ -344,6 +344,20 @@ def create_app(service: ResearchAPIService, intelligence=None, execution: Resear
         edges=[e for e in mug.edges if e.source in node_ids and e.target in node_ids][:limit*3]
         return {"nodes":[{"node_id":n.node_id,"kind":n.kind.value,"label":n.label,"canonical_id":n.canonical_id,"status":n.status,"revision":n.revision} for n in nodes],"edges":[{"source":e.source,"target":e.target,"kind":e.kind.value,"weight":e.weight,"revision":e.revision} for e in edges]}
 
+    @app.get("/api/v1/mug/nodes/{node_id}/world")
+    async def mug_node_world(node_id:str, event_limit:int=Query(12,ge=1,le=50)):
+        if mug is None:
+            raise HTTPException(status_code=503,detail="MUG is not configured")
+        node=mug.nodes.get(node_id)
+        if node is None:
+            raise HTTPException(status_code=404,detail="MUG node not found")
+        related_edges=[e for e in mug.edges if e.source==node_id or e.target==node_id]
+        related_ids={e.target if e.source==node_id else e.source for e in related_edges}
+        related_nodes=[mug.nodes[x] for x in related_ids if x in mug.nodes]
+        events=research_store.events.recent(event_limit)
+        related_events=[e for e in events if e.get("subject_id")==node_id or e.get("subject_id")==getattr(node,"canonical_id",None)]
+        return {"node":{"node_id":node.node_id,"kind":node.kind.value,"label":node.label,"canonical_id":node.canonical_id,"status":node.status,"revision":node.revision},"relations":{"nodes":[{"node_id":n.node_id,"kind":n.kind.value,"label":n.label,"canonical_id":n.canonical_id,"status":n.status,"revision":n.revision} for n in related_nodes],"edges":[{"source":e.source,"target":e.target,"kind":e.kind.value,"weight":e.weight,"revision":e.revision} for e in related_edges]},"research":{"events":related_events,"agents":[a.__dict__ for a in project_agent_presence(events) if a.subject_id in {node_id,getattr(node,"canonical_id",None)}]}}
+
     @app.get("/api/v1/mug/snapshot")
     async def mug_snapshot(graph_revision:str="live"):
         if mug is None: raise HTTPException(status_code=503,detail="MUG is not configured")
