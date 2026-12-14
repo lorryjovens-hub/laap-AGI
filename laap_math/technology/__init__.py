@@ -11,3 +11,5 @@ __all__ = [
 "AlgorithmSandbox","ExperimentArtifact","SandboxPolicy","BenchmarkRunner","BenchmarkRun",
 "CapabilityMemory","CapabilitySnapshot","AIAlgorithmInnovationLab","TechnologyLab",
 ]
+
+from .statistics import StatisticalVerifier, StatisticalVerification
