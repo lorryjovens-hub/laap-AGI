@@ -31,6 +31,7 @@ class Action:
     epoch: int
     params_json: str
     deadline: float
+    state_ref: str = ""
 
     @classmethod
     def from_frame(cls, frame: Frame, capability: str, params: dict,
@@ -39,7 +40,8 @@ class Action:
             raise ValueError("invalid action TTL")
         return cls(uuid.uuid4().hex, frame.body, capability, frame.sequence,
                    frame.epoch, json.dumps(params, allow_nan=False,
-                   sort_keys=True, separators=(",", ":")), time.monotonic() + ttl)
+                   sort_keys=True, separators=(",", ":")), time.monotonic() + ttl,
+                   frame.state_ref)
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,8 @@ class Capability:
     validate: Validate
     execute: Execute
     verify: Verify
+    # Optional trusted local resource-version probe. Real adapters also need CAS.
+    current_version: Callable[[], str] | None = None
 
 
 class Journal:
@@ -73,9 +77,62 @@ class Journal:
             id TEXT PRIMARY KEY, body TEXT NOT NULL, capability TEXT NOT NULL,
             status TEXT NOT NULL, detail TEXT NOT NULL, created REAL NOT NULL
         )""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS body_control (
+            body TEXT PRIMARY KEY, epoch INTEGER NOT NULL, paused INTEGER NOT NULL
+        )""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS reconciliation (
+            action_id TEXT PRIMARY KEY, evidence_ref TEXT NOT NULL,
+            resolution TEXT NOT NULL, resolved_at REAL NOT NULL
+        )""")
         self.db.execute("UPDATE action_journal SET status='unknown', "
                         "detail='recovery: reconciliation required' WHERE status='pending'")
         self.db.commit()
+
+    def unresolved(self, body: str, exclude_id: str = "") -> bool:
+        row = self.db.execute(
+            "SELECT 1 FROM action_journal WHERE body=? AND status IN "
+            "('pending','unknown') AND id<>? LIMIT 1", (body, exclude_id)
+        ).fetchone()
+        return row is not None
+
+    def control(self, body: str) -> tuple[int, bool] | None:
+        row = self.db.execute("SELECT epoch, paused FROM body_control WHERE body=?",
+                              (body,)).fetchone()
+        return (row[0], bool(row[1])) if row else None
+
+    def open_body(self, body: str) -> tuple[int, bool]:
+        # Registration is a new incarnation. Never reuse pre-restart authority.
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO body_control VALUES (?,-1,0)", (body,))
+            self.db.execute("UPDATE body_control SET epoch=epoch+1, paused="
+                            "CASE WHEN paused=1 OR ? THEN 1 ELSE 0 END WHERE body=?",
+                            (self.unresolved(body), body))
+            state = self.control(body)
+        assert state is not None
+        return state
+
+    def set_control(self, body: str, previous: int, epoch: int, paused: bool):
+        with self.db:
+            result = self.db.execute(
+                "UPDATE body_control SET epoch=?, paused=? WHERE body=? AND epoch=?",
+                (epoch, paused, body, previous))
+            if result.rowcount != 1:
+                raise RuntimeError("control incarnation changed")
+
+    def reconcile(self, body: str, action_id: str, evidence_ref: str, resolution: str):
+        if resolution not in {"effect_observed", "no_effect_observed", "compensated"}:
+            raise ValueError("invalid reconciliation resolution")
+        if not isinstance(evidence_ref, str) or not 0 < len(evidence_ref.strip()) <= 512:
+            raise ValueError("evidence reference required")
+        with self.db:
+            result = self.db.execute(
+                "UPDATE action_journal SET status='reconciled', detail=? "
+                "WHERE id=? AND body=? AND status='unknown'",
+                (resolution, action_id, body))
+            if result.rowcount != 1:
+                raise ValueError("no matching unknown action")
+            self.db.execute("INSERT INTO reconciliation VALUES (?,?,?,?)",
+                            (action_id, evidence_ref, resolution, time.time()))
 
     def lookup(self, action_id: str) -> Receipt | None:
         row = self.db.execute("SELECT status, detail FROM action_journal WHERE id=?",
@@ -91,8 +148,11 @@ class Journal:
 
     def finish(self, action_id: str, status: str, detail: str) -> Receipt:
         with self.db:
-            self.db.execute("UPDATE action_journal SET status=?, detail=? WHERE id=?",
-                            (status, detail, action_id))
+            result = self.db.execute("UPDATE action_journal SET status=?, detail=? "
+                                     "WHERE id=? AND status='pending'",
+                                     (status, detail, action_id))
+            if result.rowcount != 1:
+                raise RuntimeError("invalid journal transition")
         return Receipt(action_id, status, detail)
 
     def close(self):
@@ -124,7 +184,10 @@ class Runtime:
     def register_body(self, body: str):
         if not body or body in self.epochs:
             raise ValueError("invalid or duplicate body")
-        self.epochs[body] = 0
+        epoch, paused = self.journal.open_body(body)
+        self.epochs[body] = epoch
+        if paused:
+            self.paused.add(body)
         self.locks[body] = asyncio.Lock()
 
     def register(self, body: str, name: str, cap: Capability):
@@ -134,14 +197,17 @@ class Runtime:
 
     def grant(self, body: str, name: str, ttl: float):
         """Trusted host only; not exposed as an agent tool."""
-        if (body, name) not in self.adapters or body in self.paused:
+        if ((body, name) not in self.adapters or body in self.paused
+                or self.journal.unresolved(body)
+                or self.journal.control(body) != (self.epochs[body], False)):
             raise ValueError("unavailable capability")
         if not math.isfinite(ttl) or not 0 < ttl <= 300:
             raise ValueError("invalid grant TTL")
         self.grants[body, name] = self.epochs[body], time.monotonic() + ttl
 
     def observe(self, body: str, sequence: int, state_ref: str) -> Frame:
-        if body not in self.epochs or type(sequence) is not int or sequence < 0:
+        if (body not in self.epochs or type(sequence) is not int or sequence < 0
+                or not isinstance(state_ref, str) or not 0 < len(state_ref) <= 512):
             raise ValueError("invalid observation")
         old = self.frames.get(body)
         if old and sequence <= old.sequence:
@@ -161,6 +227,7 @@ class Runtime:
 
     def takeover(self, body: str):
         """Fence future dispatch and request cancellation of in-flight work."""
+        previous = self.epochs[body]
         self.epochs[body] += 1
         self.paused.add(body)
         self.frames.pop(body, None)
@@ -170,21 +237,39 @@ class Runtime:
         task = self.active.get(body)
         if task and not task.done():
             task.cancel()
+        self.journal.set_control(body, previous, self.epochs[body], True)
         self.emit("takeover", {"body": body, "epoch": self.epochs[body]})
 
     def resume(self, body: str):
         """Host must reconcile unknown effects before explicitly resuming."""
         if body not in self.epochs or body in self.active:
             raise ValueError("body unavailable")
+        if self.journal.unresolved(body):
+            raise ValueError("unresolved effects require reconciliation")
+        self.journal.set_control(body, self.epochs[body], self.epochs[body], False)
+        self.frames.pop(body, None)
         self.paused.discard(body)
+
+    def reconcile(self, body: str, action_id: str, evidence_ref: str, resolution: str):
+        """Trusted host attests inspected evidence; not exposed to model tools."""
+        if body not in self.paused or body in self.active:
+            raise ValueError("body must be paused and idle")
+        self.journal.reconcile(body, action_id, evidence_ref, resolution)
+        self.emit("reconciliation", {"body": body, "id": action_id, "resolution": resolution})
 
     def check(self, action: Action) -> str | None:
         now = time.monotonic()
         if action.body in self.paused:
             return "body paused"
+        if self.journal.control(action.body) != (action.epoch, False):
+            return "durable control epoch mismatch"
+        if self.journal.unresolved(action.body, exclude_id=action.id):
+            return "unresolved previous action"
         frame = self.frames.get(action.body)
         if not frame or frame.sequence != action.frame_sequence or frame.epoch != action.epoch:
             return "stale or missing frame"
+        if frame.state_ref != action.state_ref:
+            return "resource version mismatch"
         if self.epochs.get(action.body) != action.epoch:
             return "fenced epoch"
         if now - frame.observed_at > self.max_age:
@@ -194,6 +279,13 @@ class Runtime:
         grant = self.grants.get((action.body, action.capability))
         if not grant or grant[0] != action.epoch or grant[1] <= now:
             return "no live grant"
+        adapter = self.adapters.get((action.body, action.capability))
+        if adapter and adapter.current_version is not None:
+            try:
+                if adapter.current_version() != frame.state_ref:
+                    return "live resource version mismatch"
+            except Exception:
+                return "resource version unavailable"
         return None
 
     async def dispatch(self, action: Action) -> Receipt:
@@ -249,6 +341,9 @@ class Runtime:
                 receipt = self.journal.finish(action.id, "unknown", "timeout or adapter error")
             finally:
                 self.active.pop(action.body, None)
+                # A committed attempt consumes its observation; require fresh feedback.
+                if self.frames.get(action.body) is not None:
+                    self.frames.pop(action.body, None)
             if receipt.status == "unknown":
                 self.takeover(action.body)
             self.emit("receipt", {"body": action.body, "id": action.id,

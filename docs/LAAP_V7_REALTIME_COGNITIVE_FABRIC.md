@@ -35,3 +35,12 @@ Only a trusted host registers adapters and grants capability access. A model pro
 3. Add realtime media transport and provider adapters with backpressure and interruption.
 4. Add authenticated device relay, signed scoped capabilities and persistent control epochs.
 5. Add shadow mode, fault injection and physical simulation before any real actuator pilot.
+
+
+## V7.0b: durable recovery and resource-version binding
+
+- The SQLite body_control table owns monotonic control incarnations; each body registration advances the epoch, including after restart. Pauses survive restart, and no grant survives process restart.
+- Pending reservations become unknown on journal reopen. A body with unresolved effects cannot resume or obtain grants. A trusted host may record an evidence reference and one of effect_observed, no_effect_observed, compensated. This records an attestation, not independently proven truth. Reconciliation never automatically retries the action.
+- Action proposals bind the exact state_ref of the observation. A capability may supply a trusted live resource-version probe. A committed attempt consumes its observation; subsequent actions require newly observed state.
+- The optional probe is not an atomic compare-and-swap at an external device. Production adapters must enforce resource preconditions and epoch fencing at the actual effect boundary. The runtime remains single-process with one active owner per database; there is no distributed lease, cryptographic identity or hard-real-time guarantee.
+- The legacy V7.0a journal schema is migrated additively on open; do not downgrade after creating recovery records. The host must retain evidence outside the journal under its own access and retention policy.

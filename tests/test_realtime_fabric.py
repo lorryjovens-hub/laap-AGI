@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 import tempfile
 import unittest
 from pathlib import Path
@@ -97,6 +98,115 @@ class FabricTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(recovered.lookup(action.id).status, "unknown")
             self.assertFalse(recovered.reserve(action))
             recovered.close()
+
+
+    async def test_restart_fences_old_action_even_with_new_grant(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "journal.sqlite")
+            first = Journal(path)
+            rt = Runtime(first)
+            rt.register_body("disk")
+            rt.register("disk", "set", self.body.capability())
+            rt.grant("disk", "set", 10)
+            action = Action.from_frame(rt.observe("disk", 1, "v1"), "set", {"value": 5})
+            first.close()
+            second = Journal(path)
+            try:
+                restarted = Runtime(second)
+                restarted.register_body("disk")
+                self.assertGreater(restarted.epochs["disk"], action.epoch)
+                restarted.register("disk", "set", self.body.capability())
+                restarted.grant("disk", "set", 10)
+                restarted.observe("disk", 1, "v1")
+                self.assertEqual((await restarted.dispatch(action)).status, "denied")
+                self.assertEqual(self.body.calls, 0)
+            finally:
+                second.close()
+
+    async def test_recovery_requires_explicit_reconciliation(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "journal.sqlite")
+            first = Journal(path)
+            rt = Runtime(first)
+            rt.register_body("disk")
+            frame = rt.observe("disk", 1, "v1")
+            action = Action.from_frame(frame, "set", {"value": 5})
+            first.reserve(action)
+            first.close()
+            second = Journal(path)
+            try:
+                rt = Runtime(second)
+                rt.register_body("disk")
+                rt.register("disk", "set", self.body.capability())
+                self.assertIn("disk", rt.paused)
+                with self.assertRaises(ValueError):
+                    rt.resume("disk")
+                with self.assertRaises(ValueError):
+                    rt.grant("disk", "set", 10)
+                with self.assertRaises(ValueError):
+                    rt.reconcile("disk", action.id, "", "no_effect_observed")
+                rt.reconcile("disk", action.id, "inspection:123", "no_effect_observed")
+                self.assertEqual(second.lookup(action.id).status, "reconciled")
+                rt.resume("disk")
+                rt.grant("disk", "set", 10)
+                next_action = Action.from_frame(rt.observe("disk", 1, "v2"),
+                                                "set", {"value": 9})
+                self.assertEqual((await rt.dispatch(next_action)).status, "verified")
+            finally:
+                second.close()
+
+    async def test_persistent_pause_survives_restart(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "journal.sqlite")
+            j = Journal(path)
+            rt = Runtime(j)
+            rt.register_body("disk")
+            rt.takeover("disk")
+            previous = rt.epochs["disk"]
+            j.close()
+            j = Journal(path)
+            try:
+                rt = Runtime(j)
+                rt.register_body("disk")
+                self.assertIn("disk", rt.paused)
+                self.assertGreater(rt.epochs["disk"], previous)
+            finally:
+                j.close()
+
+    async def test_resource_binding_and_live_probe(self):
+        version = ["v1"]
+        cap = replace(self.body.capability(), current_version=lambda: version[0])
+        self.runtime.register("demo", "versioned", cap)
+        self.runtime.grant("demo", "versioned", 10)
+        frame = self.runtime.observe("demo", 1, "v1")
+        action = Action.from_frame(frame, "versioned", {"value": 2})
+        wrong = replace(action, state_ref="wrong")
+        self.assertEqual((await self.runtime.dispatch(wrong)).detail, "resource version mismatch")
+        version[0] = "v2"
+        self.assertEqual((await self.runtime.dispatch(action)).detail, "live resource version mismatch")
+        self.assertEqual(self.body.calls, 0)
+
+    async def test_observation_consumed_after_action(self):
+        self.runtime.grant("demo", "set", 10)
+        frame = self.frame()
+        self.assertEqual((await self.runtime.dispatch(self.action(frame))).status, "verified")
+        self.assertEqual((await self.runtime.dispatch(self.action(frame))).status, "denied")
+        self.assertEqual(self.body.calls, 1)
+
+    async def test_failed_verification_requires_reconciliation(self):
+        async def execute(p):
+            pass
+        async def verify(p):
+            return False
+        self.runtime.register("demo", "fail", Capability(lambda p: True, execute, verify))
+        self.runtime.grant("demo", "fail", 10)
+        action = Action.from_frame(self.frame(), "fail", {})
+        self.assertEqual((await self.runtime.dispatch(action)).status, "unknown")
+        with self.assertRaises(ValueError):
+            self.runtime.resume("demo")
+        self.runtime.reconcile("demo", action.id, "manual:1", "effect_observed")
+        self.runtime.resume("demo")
+        self.assertNotIn("demo", self.runtime.paused)
 
 
 if __name__ == "__main__":
