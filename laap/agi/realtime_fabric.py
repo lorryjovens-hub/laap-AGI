@@ -235,7 +235,8 @@ class Runtime:
                 grant_expiry = self.grants[action.body, action.capability][1]
                 remaining = max(0.0, min(action.deadline, grant_expiry) - time.monotonic())
                 verified = await asyncio.wait_for(task, remaining)
-                if (self.epochs[action.body] != action.epoch or not verified\n                        or time.monotonic() > min(action.deadline, grant_expiry)):
+                if (self.epochs[action.body] != action.epoch or not verified
+                        or time.monotonic() > min(action.deadline, grant_expiry)):
                     receipt = self.journal.finish(action.id, "unknown", "verification failed or fenced")
                 else:
                     receipt = self.journal.finish(action.id, "verified", "postcondition observed")
