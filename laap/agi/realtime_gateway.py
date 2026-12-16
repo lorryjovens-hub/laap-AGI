@@ -221,6 +221,8 @@ class Gateway:
             raise Unavailable("no authorized live route")
         attempts = reserved = 0
         for name in names:
+            if asyncio.current_task().cancelling():
+                raise asyncio.CancelledError
             remaining = deadline - self.clock()
             if remaining <= 0 or attempts >= self.budget.max_attempts:
                 break
@@ -254,6 +256,11 @@ class Gateway:
                 self.stats["cancelled"] += 1
                 raise
             except Exception:
+                # A cancellation-resistant adapter may turn cancellation into
+                # a different exception. Never start a fallback after that.
+                if asyncio.current_task().cancelling():
+                    self.stats["cancelled"] += 1
+                    raise asyncio.CancelledError from None
                 outcome = "failure"
                 self.stats["failures"] += 1
             finally:
@@ -348,21 +355,22 @@ async def sse_objects(chunks: AsyncIterator[bytes], *, max_wire_bytes=2 * 1024 *
 
 async def response_fragments(chunks: AsyncIterator[bytes]):
     completed = False
-    async for obj in sse_objects(chunks):
-        kind = obj.get("type")
-        if kind == "response.output_text.delta":
-            if type(obj.get("delta")) is not str:
-                raise BadOutput("invalid text delta")
-            yield obj["delta"]
-        elif kind in ("response.failed", "response.incomplete", "error",
-                      "response.refusal.delta", "response.refusal.done"):
-            raise ProviderFailure("response not completed")
-        elif kind == "response.completed":
-            response = obj.get("response")
-            if type(response) is not dict or response.get("status") != "completed":
+    async with aclosing(sse_objects(chunks)) as events:
+        async for obj in events:
+            kind = obj.get("type")
+            if kind == "response.output_text.delta":
+                if type(obj.get("delta")) is not str:
+                    raise BadOutput("invalid text delta")
+                yield obj["delta"]
+            elif kind in ("response.failed", "response.incomplete", "error",
+                          "response.refusal.delta", "response.refusal.done"):
                 raise ProviderFailure("response not completed")
-            completed = True
-            break
+            elif kind == "response.completed":
+                response = obj.get("response")
+                if type(response) is not dict or response.get("status") != "completed":
+                    raise ProviderFailure("response not completed")
+                completed = True
+                break
     if not completed:
         raise BadOutput("missing response completion")
 

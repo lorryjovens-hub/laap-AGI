@@ -63,3 +63,5 @@ regression before production.
 ## Next
 Native Realtime audio session and interruption transport, authenticated capture
 adapter, host proposal-to-action bridge and actual desktop semantic execution.
+
+Cancellation translated into an ordinary provider exception must not trigger fallback or additional egress. Refusals and incomplete responses are rejected even if preceding deltas form a valid proposal. Tests cover both cases.

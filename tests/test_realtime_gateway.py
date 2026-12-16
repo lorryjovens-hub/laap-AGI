@@ -129,6 +129,30 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b.calls, [])
         self.assertEqual(g.metrics()["active"], 0)
 
+
+    async def test_cancel_translated_to_error_does_not_failover(self):
+        entered = asyncio.Event()
+        class Resistant:
+            async def stream(self, event, max_output_tokens):
+                entered.set()
+                try:
+                    await asyncio.sleep(10)
+                except asyncio.CancelledError:
+                    raise RuntimeError("translated cancellation")
+                yield observation()
+        g = Gateway()
+        g.register("a", Resistant())
+        b = Fake([observation()])
+        g.register("b", b)
+        g.route("desk", "input", Modality.INTENT, ("a", "b"))
+        task = asyncio.create_task(g.handle(event(), ctx()))
+        await asyncio.wait_for(entered.wait(), 1)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual(b.calls, [])
+        self.assertEqual(g.metrics()["active"], 0)
+
     async def test_concurrency_limit_across_bodies(self):
         entered, release = asyncio.Event(), asyncio.Event()
         class Slow:
@@ -251,3 +275,15 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         g.route("desk", "input", Modality.INTENT, ("a",))
         with self.assertRaises(Unavailable):
             await g.handle(event(), ctx())
+
+
+    async def test_refusal_and_incomplete_never_release_proposal(self):
+        for terminal in ("response.refusal.done", "response.incomplete"):
+            with self.subTest(terminal=terminal):
+                data = sse({"type":"response.output_text.delta","delta":observation()})
+                data += sse({"type":terminal})
+                g = Gateway()
+                g.register("a", OpenAIResponses(Session(Response(data)), "test-key", "model"))
+                g.route("desk", "input", Modality.INTENT, ("a",))
+                with self.assertRaises(Unavailable):
+                    await g.handle(event(), ctx())
