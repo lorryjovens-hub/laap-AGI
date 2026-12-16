@@ -102,6 +102,8 @@ class DuplexState:
         self.cancelled = False
         self.item: tuple[str, int] | None = None
         self.truncating: tuple[str, int, int] | None = None
+        self.truncate_sent = False
+        self.committed_items: set[str] = set()
         self.queue: deque[bytes] = deque()
         self.queued_bytes = 0
         self.inflight: Playback | None = None
@@ -160,11 +162,12 @@ class DuplexState:
             self.inflight = None
 
     def _truncate(self):
-        if self.item is None or self.truncating is not None:
+        if self.item is None or self.truncate_sent:
             return []
         item, index = self.item
         ms = self.played * 1000 // BYTES_PER_SECOND
         self.truncating = (item, index, ms)
+        self.truncate_sent = True
         return [{"type": "conversation.item.truncate", "item_id": item,
                  "content_index": index, "audio_end_ms": ms}]
 
@@ -178,7 +181,7 @@ class DuplexState:
         if self.response_id and not self.cancelled:
             self.cancelled = True
             commands.append({"type": "response.cancel", "response_id": self.response_id})
-        if self.item and self.played < self.received:
+        if self.item and (self.response_id or self.played < self.received):
             commands.extend(self._truncate())
         return commands
 
@@ -196,6 +199,7 @@ class DuplexState:
         self.request_generation = self.generation
         self.cancelled = False
         self.item = None
+        self.truncate_sent = False
         self.played = self.received = 0
         self.request_at = self.clock()
         self.first_audio_ms = None
@@ -233,6 +237,8 @@ class DuplexState:
             # Never log server error bodies. Even cancel races require a new session.
             raise DuplexError("server rejected voice event")
         if kind == "session.updated":
+            if self.ready:
+                raise DuplexError("unexpected session reconfiguration")
             self._session_updated(event)
             return []
         if kind == "session.created":
@@ -248,6 +254,13 @@ class DuplexState:
             self.speaking = False
             return self._maybe_create()
         if kind == "input_audio_buffer.committed":
+            item_id = identifier(event.get("item_id"))
+            if item_id in self.committed_items:
+                self.stats["duplicate_commits"] += 1
+                return []
+            if len(self.committed_items) >= 4096:
+                raise DuplexError("session turn limit reached")
+            self.committed_items.add(item_id)
             self.pending_turn = True
             return self._maybe_create()
         if kind == "response.created":
@@ -262,6 +275,29 @@ class DuplexState:
             if self.request_generation != self.generation:
                 self.cancelled = True
                 return [{"type": "response.cancel", "response_id": self.response_id}]
+            return []
+        if kind == "response.output_item.added":
+            if event.get("response_id") == self.response_id and self.response_id:
+                item = event.get("item")
+                if type(item) is not dict or item.get("type") not in ("message", "reasoning"):
+                    raise DuplexError("unexpected output item")
+            return []
+        if kind == "response.content_part.added":
+            if event.get("response_id") != self.response_id or not self.response_id:
+                return []
+            part = event.get("part")
+            if type(part) is not dict:
+                raise DuplexError("invalid content part")
+            if part.get("type") in ("audio", "output_audio"):
+                index = event.get("content_index")
+                if type(index) is not int or not 0 <= index <= 16:
+                    raise DuplexError("invalid audio content index")
+                item = (identifier(event.get("item_id")), index)
+                if self.item is not None and item != self.item:
+                    raise DuplexError("multiple audio items not supported")
+                self.item = item
+                if self.cancelled or self.request_generation != self.generation:
+                    return self._truncate()
             return []
         if kind == "response.output_audio.delta":
             if event.get("response_id") != self.response_id or not self.response_id:
@@ -310,6 +346,13 @@ class DuplexState:
             status = response.get("status")
             if status not in ("completed", "cancelled", "failed", "incomplete"):
                 raise DuplexError("invalid response terminal state")
+            # Do not continue with unheard audio whose identity is unavailable.
+            if self.cancelled and self.item is None:
+                for item in response.get("output") or []:
+                    if type(item) is dict and any(type(part) is dict and
+                            part.get("type") in ("audio", "output_audio")
+                            for part in item.get("content") or []):
+                        raise DuplexError("cancelled audio identity unavailable")
             self.response_id = None
             self.stats["response_" + status] += 1
             if status in ("failed", "incomplete"):

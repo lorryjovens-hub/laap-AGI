@@ -70,3 +70,29 @@ jobs:
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           raise SystemExit(not result.wasSuccessful())
           PY
+
+  websocket-loopback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'aiohttp>=3.9,<4'
+      - name: Exercise local WebSocket protocol
+        env:
+          LAAP_WS_TEST: '1'
+        run: |
+          python - <<'PY'
+          import importlib.util, sys, unittest
+          for leaf in ('realtime_media', 'realtime_gateway', 'realtime_duplex'):
+              name = 'laap.agi.' + leaf
+              spec = importlib.util.spec_from_file_location(name, 'laap/agi/' + leaf + '.py')
+              module = importlib.util.module_from_spec(spec)
+              sys.modules[name] = module
+              spec.loader.exec_module(module)
+          suite = unittest.defaultTestLoader.discover('tests', pattern='test_realtime_duplex_ws.py')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(not result.wasSuccessful())
+          PY

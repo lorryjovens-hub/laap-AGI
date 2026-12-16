@@ -43,7 +43,7 @@ class StateTests(unittest.TestCase):
     def turn(self, rid="resp_1"):
         self.s.event(event("input_audio_buffer.speech_started"))
         self.s.event(event("input_audio_buffer.speech_stopped"))
-        command, = self.s.event(event("input_audio_buffer.committed"))
+        command, = self.s.event(event("input_audio_buffer.committed", item_id="user_1"))
         self.s.event(created(command,rid))
         return command
 
@@ -84,7 +84,7 @@ class StateTests(unittest.TestCase):
         self.s.event(delta())
         self.assertIsNone(self.s.pull())
         self.s.event(event("input_audio_buffer.speech_stopped"))
-        self.assertEqual(self.s.event(event("input_audio_buffer.committed")), [])
+        self.assertEqual(self.s.event(event("input_audio_buffer.committed", item_id="user_2")), [])
         self.assertEqual(self.s.event(done(status="cancelled")), [])
         command, = self.s.event(event("conversation.item.truncated",
             item_id="item_1",content_index=0,audio_end_ms=20))
@@ -103,7 +103,7 @@ class StateTests(unittest.TestCase):
         self.assertIsNone(self.s.pull())
 
     def test_late_created_after_interrupt(self):
-        command, = self.s.event(event("input_audio_buffer.committed"))
+        command, = self.s.event(event("input_audio_buffer.committed", item_id="user_1"))
         self.s.interrupt()
         cancel, = self.s.event(created(command))
         self.assertEqual(cancel["type"], "response.cancel")
@@ -137,6 +137,45 @@ class StateTests(unittest.TestCase):
             with self.assertRaises(DuplexError):
                 self.s.event(bad)
 
+    def test_truncate_ack_then_late_audio_does_not_repeat(self):
+        self.turn()
+        self.s.event(delta())
+        commands = self.s.interrupt()
+        truncate = commands[-1]
+        ack = dict(truncate, type="conversation.item.truncated")
+        self.assertEqual(self.s.event(ack), [])
+        self.assertEqual(self.s.event(delta()), [])
+        self.assertIsNone(self.s.pull())
+        self.assertEqual(self.s.event(done(status="cancelled")), [])
+
+    def test_duplicate_commit_never_creates_second_response(self):
+        self.turn()
+        self.s.event(done())
+        self.assertEqual(self.s.event(event("input_audio_buffer.committed", item_id="user_1")), [])
+        self.assertEqual(self.s.metrics()["duplicate_commits"], 1)
+
+    def test_cancel_before_first_delta_tracks_content_part(self):
+        self.turn()
+        self.s.interrupt()
+        command, = self.s.event(event("response.content_part.added",
+            response_id="resp_1", item_id="item_1", content_index=0, part={"type":"audio"}))
+        self.assertEqual(command["audio_end_ms"], 0)
+        self.assertEqual(self.s.event(delta()), [])
+
+    def test_interruption_truncates_even_when_received_audio_is_played(self):
+        self.turn()
+        self.s.event(delta())
+        lease = self.s.pull()
+        self.s.acknowledge(lease.token)
+        commands = self.s.interrupt()
+        self.assertEqual(commands[-1]["audio_end_ms"], 20)
+
+    def test_unexpected_tool_output_item(self):
+        self.turn()
+        with self.assertRaises(DuplexError):
+            self.s.event(event("response.output_item.added", response_id="resp_1",
+                               item={"type":"function_call"}))
+
     def test_close_clears_and_fences(self):
         self.turn()
         self.s.event(delta())
@@ -151,7 +190,7 @@ class StateTests(unittest.TestCase):
         self.turn()
         self.s.event(delta())
         self.s.event(done())
-        self.assertEqual(self.s.event(event("input_audio_buffer.committed")), [])
+        self.assertEqual(self.s.event(event("input_audio_buffer.committed", item_id="user_2")), [])
         lease = self.s.pull()
         self.s.acknowledge(lease.token)
         self.assertEqual(self.s.after_playback()[0]["type"],"response.create")
@@ -191,7 +230,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await self.session.append(b"xx")
         await self.inject(event("input_audio_buffer.speech_started"))
         await self.inject(event("input_audio_buffer.speech_stopped"))
-        await self.inject(event("input_audio_buffer.committed"))
+        await self.inject(event("input_audio_buffer.committed", item_id="user_1"))
         await self.inject(created(self.transport.sent[-1]))
         await self.inject(delta())
         lease = self.state.pull()

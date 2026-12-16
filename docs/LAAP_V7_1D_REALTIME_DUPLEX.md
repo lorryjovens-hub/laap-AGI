@@ -66,3 +66,5 @@ CI covers deterministic protocol transitions, cancellation, bounded queues,
 actual played-duration accounting, late response fencing, transport timeout,
 and host takeover linkage using a fake transport. Existing reference and
 Linux Tk/Xvfb tests remain enabled.
+
+The hardened reducer remembers up to 4096 committed item IDs per session, rejects duplicate commits and repeated session configuration, and sends a truncation at most once per assistant audio item. An isolated aiohttp loopback test exercises actual WebSocket framing and concurrent input/output control; it does not contact OpenAI.
