@@ -224,6 +224,8 @@ class Runtime:
             assert cap is not None
 
             async def run() -> bool:
+                if reason := self.check(action):
+                    raise RuntimeError(reason)
                 await cap.execute(params)
                 return await cap.verify(params)
 
@@ -233,13 +235,14 @@ class Runtime:
                 grant_expiry = self.grants[action.body, action.capability][1]
                 remaining = max(0.0, min(action.deadline, grant_expiry) - time.monotonic())
                 verified = await asyncio.wait_for(task, remaining)
-                if self.epochs[action.body] != action.epoch or not verified:
+                if (self.epochs[action.body] != action.epoch or not verified\n                        or time.monotonic() > min(action.deadline, grant_expiry)):
                     receipt = self.journal.finish(action.id, "unknown", "verification failed or fenced")
                 else:
                     receipt = self.journal.finish(action.id, "verified", "postcondition observed")
             except asyncio.CancelledError:
                 self.journal.finish(action.id, "unknown", "cancelled; reconcile effects")
-                self.paused.add(action.body)
+                if action.body not in self.paused:
+                    self.takeover(action.body)
                 raise
             except Exception:
                 receipt = self.journal.finish(action.id, "unknown", "timeout or adapter error")
