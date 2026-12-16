@@ -175,6 +175,7 @@ class Runtime:
         self.event_sink = event_sink
         self.epochs: dict[str, int] = {}
         self.frames: dict[str, Frame] = {}
+        self.last_sequence: dict[str, int] = {}
         self.locks: dict[str, asyncio.Lock] = {}
         self.grants: dict[tuple[str, str], tuple[int, float]] = {}
         self.adapters: dict[tuple[str, str], Capability] = {}
@@ -209,11 +210,11 @@ class Runtime:
         if (body not in self.epochs or type(sequence) is not int or sequence < 0
                 or not isinstance(state_ref, str) or not 0 < len(state_ref) <= 512):
             raise ValueError("invalid observation")
-        old = self.frames.get(body)
-        if old and sequence <= old.sequence:
+        if sequence <= self.last_sequence.get(body, -1):
             raise ValueError("out-of-order observation")
         frame = Frame(body, sequence, time.monotonic(), state_ref, self.epochs[body])
         self.frames[body] = frame
+        self.last_sequence[body] = sequence
         self.emit("perception", {"body": body, "sequence": sequence, "epoch": frame.epoch})
         return frame
 
@@ -231,6 +232,7 @@ class Runtime:
         self.epochs[body] += 1
         self.paused.add(body)
         self.frames.pop(body, None)
+        self.last_sequence.pop(body, None)
         for key in tuple(self.grants):
             if key[0] == body:
                 self.grants.pop(key)
@@ -252,7 +254,8 @@ class Runtime:
 
     def reconcile(self, body: str, action_id: str, evidence_ref: str, resolution: str):
         """Trusted host attests inspected evidence; not exposed to model tools."""
-        if body not in self.paused or body in self.active:
+        if (body not in self.paused or body in self.active
+                or self.journal.control(body) != (self.epochs.get(body), True)):
             raise ValueError("body must be paused and idle")
         self.journal.reconcile(body, action_id, evidence_ref, resolution)
         self.emit("reconciliation", {"body": body, "id": action_id, "resolution": resolution})

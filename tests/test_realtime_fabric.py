@@ -192,6 +192,11 @@ class FabricTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.runtime.dispatch(self.action(frame))).status, "verified")
         self.assertEqual((await self.runtime.dispatch(self.action(frame))).status, "denied")
         self.assertEqual(self.body.calls, 1)
+        with self.assertRaises(ValueError):
+            self.frame(1)
+        fresh = self.frame(2)
+        self.assertEqual((await self.runtime.dispatch(self.action(fresh))).status, "verified")
+        self.assertEqual(self.body.calls, 2)
 
     async def test_failed_verification_requires_reconciliation(self):
         async def execute(p):

@@ -44,3 +44,5 @@ Only a trusted host registers adapters and grants capability access. A model pro
 - Action proposals bind the exact state_ref of the observation. A capability may supply a trusted live resource-version probe. A committed attempt consumes its observation; subsequent actions require newly observed state.
 - The optional probe is not an atomic compare-and-swap at an external device. Production adapters must enforce resource preconditions and epoch fencing at the actual effect boundary. The runtime remains single-process with one active owner per database; there is no distributed lease, cryptographic identity or hard-real-time guarantee.
 - The legacy V7.0a journal schema is migrated additively on open; do not downgrade after creating recovery records. The host must retain evidence outside the journal under its own access and retention policy.
+
+Observation sequence high-water marks remain in memory for the entire control incarnation even when a frame is consumed; only a new control epoch allows sequence reset. Old proposals from previous incarnations are rejected by the durable epoch.
