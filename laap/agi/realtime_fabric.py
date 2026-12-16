@@ -329,7 +329,12 @@ class Runtime:
             try:
                 grant_expiry = self.grants[action.body, action.capability][1]
                 remaining = max(0.0, min(action.deadline, grant_expiry) - time.monotonic())
-                verified = await asyncio.wait_for(task, remaining)
+                async with asyncio.timeout(remaining):
+                    verified = await task
+                # A cooperative adapter can swallow cancellation. The caller's
+                # cancellation still forbids a verified result or further work.
+                if asyncio.current_task().cancelling():
+                    raise asyncio.CancelledError
                 if (self.epochs[action.body] != action.epoch or not verified
                         or time.monotonic() > min(action.deadline, grant_expiry)):
                     receipt = self.journal.finish(action.id, "unknown", "verification failed or fenced")
@@ -341,6 +346,11 @@ class Runtime:
                     self.takeover(action.body)
                 raise
             except Exception:
+                if asyncio.current_task().cancelling():
+                    self.journal.finish(action.id, "unknown", "cancelled; reconcile effects")
+                    if action.body not in self.paused:
+                        self.takeover(action.body)
+                    raise asyncio.CancelledError from None
                 receipt = self.journal.finish(action.id, "unknown", "timeout or adapter error")
             finally:
                 self.active.pop(action.body, None)

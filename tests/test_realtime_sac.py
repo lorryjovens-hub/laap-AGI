@@ -213,3 +213,43 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run.status,"ready")
         self.assertFalse(self.rt.grants)
         self.assertEqual(self.pad.snapshot().text,"")
+
+
+    async def test_parent_cancellation_swallowed_by_adapter_still_halts(self):
+        entered=asyncio.Event()
+        cap=self.rt.adapters["desk",TEXT_CAP]
+        async def resistant(p):
+            entered.set()
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                await cap.execute(p)
+        self.rt.adapters["desk",TEXT_CAP]=Capability(cap.validate,resistant,cap.verify,cap.current_version)
+        run=self.run_plan(step("a"),step("b",target="other",deps=("a",)),action_seconds=2)
+        task=asyncio.create_task(run.approve(run.prepare().token))
+        await asyncio.wait_for(entered.wait(),1)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual(run.status,"halted")
+        self.assertIn("desk",self.rt.paused)
+        self.assertEqual(self.journal.lookup(run.feedback[-1].action_id).status,"unknown")
+        self.assertEqual(self.other.snapshot().text,"")
+        self.assertFalse(self.rt.grants)
+
+    async def test_compiled_parameters_not_rebound_after_review(self):
+        r=Registry()
+        count=[0]
+        def binder(p,v):
+            count[0]+=1
+            return {"value":p["value"]+str(count[0]),"version":v}
+        r.register(Binding("pad","text","desk",TEXT_CAP,"gui",
+            lambda p: set(p)=={"value"} and type(p["value"]) is str,
+            lambda:self.pad.snapshot().version,binder))
+        r.seal()
+        run=Execution(Compiler(r),self.rt,ir(step()))
+        review=run.prepare()
+        self.assertEqual(review.summary()["arguments"]["value"],"hello1")
+        self.assertEqual((await run.approve(review.token)).status,"verified")
+        self.assertEqual(count,[1])
+        self.assertEqual(self.pad.snapshot().text,"hello1")

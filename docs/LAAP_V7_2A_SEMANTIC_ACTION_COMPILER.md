@@ -69,3 +69,12 @@ IDs to plan digest; typed provider planner output; explicit read-only capability
 discovery over MCP; separately consented API/MCP adapters with independent
 scope, schema, version and postcondition checks. No deployment of general
 purpose device actions until these and full-package regression are validated.
+
+
+The runtime now uses a Python 3.11+ timeout scope and checks parent task
+cancellation even when an adapter suppresses cancellation or translates it
+into an ordinary exception. This does not undo already executed effects;
+uncertain effects remain unknown and require reconciliation. Tests exercise
+this path and confirm the approved compiled parameters are never rebound.
+CI uses ubuntu-24.04 rather than the rolling ubuntu-latest image to reduce
+unrelated distribution/package-source drift.
