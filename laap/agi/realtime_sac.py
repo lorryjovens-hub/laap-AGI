@@ -319,6 +319,9 @@ class Execution:
         self._stop(self._review.step, "host rejected step")
         return True
 
+    async def _dispatch_action(self, action):
+        return await self.runtime.dispatch(action)
+
     async def approve(self, token: str) -> Feedback:
         review = self._review
         if review is None or token != review.token or self._applying or self.status != "review":
@@ -350,7 +353,7 @@ class Execution:
                 arguments(review.params_json), ttl=self.action_seconds)
             self.runtime.grant(step.body, step.capability, self.action_seconds)
             granted = True
-            receipt = await self.runtime.dispatch(action)
+            receipt = await self._dispatch_action(action)
             if receipt.status != "verified" or not self._live() or review.generation != self.generation:
                 self.status = "halted"
                 return self._record(step, receipt.action_id, receipt.status, receipt.detail)

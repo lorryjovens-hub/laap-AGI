@@ -291,7 +291,7 @@ class Runtime:
                 return "resource version unavailable"
         return None
 
-    async def dispatch(self, action: Action) -> Receipt:
+    async def dispatch(self, action: Action, *, reserve=None) -> Receipt:
         if not isinstance(action.id, str) or not 0 < len(action.id) <= 128:
             raise ValueError("invalid action id")
         lock = self.locks.get(action.body)
@@ -314,7 +314,7 @@ class Runtime:
             # Re-check at commit boundary. Never ask the model for authorization.
             if reason := self.check(action):
                 return Receipt(action.id, "denied", reason)
-            if not self.journal.reserve(action):
+            if not (reserve or self.journal.reserve)(action):
                 return Receipt(action.id, "duplicate", "no dispatch")
             assert cap is not None
 
