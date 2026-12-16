@@ -32,7 +32,7 @@ jobs:
         run: |
           python - <<'PY'
           import importlib.util, sys, unittest
-          for leaf in ('realtime_fabric', 'realtime_media', 'realtime_gateway', 'realtime_desktop', 'realtime_duplex', 'realtime_sac', 'realtime_sac_durable'):
+          for leaf in ('realtime_fabric', 'realtime_media', 'realtime_gateway', 'realtime_desktop', 'realtime_duplex', 'realtime_sac', 'realtime_sac_durable', 'realtime_sac_mcp'):
               name = 'laap.agi.' + leaf
               spec = importlib.util.spec_from_file_location(name, 'laap/agi/' + leaf + '.py')
               module = importlib.util.module_from_spec(spec)

@@ -48,7 +48,7 @@ class DurableTests(unittest.IsolatedAsyncioTestCase):
         old=run.prepare()
         self.restart()
         self.assertEqual(self.j.checkpoint(run.run_id).state,"suspended")
-        resumed=DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id)
+        resumed=DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id,verify_prefix=lambda cp,steps: True)
         self.assertEqual(resumed.prepare().step.id,"b")
         self.assertEqual((await resumed.approve(old.token)).status,"denied")
         self.assertEqual((await resumed.approve(resumed.prepare().token)).status,"verified")
@@ -60,7 +60,7 @@ class DurableTests(unittest.IsolatedAsyncioTestCase):
         review=run.prepare()
         frame=self.rt.observe("desk",1,review.version)
         action=Action.from_frame(frame,TEXT_CAP,{"value":"hello","version":review.version})
-        self.assertTrue(self.j.reserve_linked(action,run.run_id,0))
+        self.assertTrue(self.j.reserve_linked(action,run.run_id,0,incarnation=run.incarnation))
         self.restart()
         cp=self.j.checkpoint(run.run_id)
         self.assertEqual(cp.steps[0],("a","unknown",action.id))
@@ -68,10 +68,10 @@ class DurableTests(unittest.IsolatedAsyncioTestCase):
         self.rt.reconcile("desk",action.id,"inspection:1","effect_observed")
         self.rt.resume("desk")
         with self.assertRaises(PlanError):
-            DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id)
+            DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id,verify_prefix=lambda cp,steps: True)
         self.pad.set_user_value(TEXT_CAP,"hello")
         self.j.attest(run.run_id,"a","postcondition:1")
-        resumed=DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id)
+        resumed=DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id,verify_prefix=lambda cp,steps: True)
         self.assertEqual(resumed.prepare().step.id,"b")
         self.assertEqual((await resumed.approve(resumed.prepare().token)).status,"verified")
 
@@ -80,25 +80,25 @@ class DurableTests(unittest.IsolatedAsyncioTestCase):
         review=run.prepare()
         frame=self.rt.observe("desk",1,review.version)
         action=Action.from_frame(frame,TEXT_CAP,{"value":"hello","version":review.version})
-        self.j.reserve_linked(action,run.run_id,0)
+        self.j.reserve_linked(action,run.run_id,0,incarnation=run.incarnation)
         self.restart()
         self.rt.reconcile("desk",action.id,"inspection:2","no_effect_observed")
         self.rt.resume("desk")
         with self.assertRaises(PlanError):
             self.j.attest(run.run_id,"a","not sufficient")
         with self.assertRaises(PlanError):
-            DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id)
+            DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id,verify_prefix=lambda cp,steps: True)
 
     async def test_changed_ir_and_completed_run_rejected(self):
         run=DurableExecution(self.c,self.rt,self.plan())
         await run.approve(run.prepare().token)
         self.restart()
         with self.assertRaises(PlanError):
-            DurableExecution(self.c,self.rt,ir(step(value="different")),resume_id=run.run_id)
-        resumed=DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id)
+            DurableExecution(self.c,self.rt,ir(step(value="different")),resume_id=run.run_id,verify_prefix=lambda cp,steps: True)
+        resumed=DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id,verify_prefix=lambda cp,steps: True)
         await resumed.approve(resumed.prepare().token)
         with self.assertRaises(PlanError):
-            DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id)
+            DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id,verify_prefix=lambda cp,steps: True)
 
     async def test_atomic_reservation_rollback(self):
         run=DurableExecution(self.c,self.rt,self.plan())
@@ -109,7 +109,7 @@ class DurableTests(unittest.IsolatedAsyncioTestCase):
             WHEN NEW.state='reserved' BEGIN SELECT RAISE(ABORT,'injected'); END""")
         self.j.db.commit()
         with self.assertRaises(Exception):
-            self.j.reserve_linked(action,run.run_id,0)
+            self.j.reserve_linked(action,run.run_id,0,incarnation=run.incarnation)
         self.assertIsNone(self.j.lookup(action.id))
         self.assertEqual(self.j.checkpoint(run.run_id).steps[0][1],"waiting")
 
@@ -132,5 +132,29 @@ class DurableTests(unittest.IsolatedAsyncioTestCase):
         run.interrupt()
         self.assertEqual(self.j.checkpoint(run.run_id).state,"suspended")
         self.rt.resume("desk")
-        resumed=DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id)
+        resumed=DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id,verify_prefix=lambda cp,steps: True)
         self.assertEqual(resumed.prepare().step.id,"a")
+
+
+    async def test_resume_requires_explicit_prefix_check(self):
+        run=DurableExecution(self.c,self.rt,self.plan())
+        await run.approve(run.prepare().token)
+        self.restart()
+        self.pad.set_user_value(TEXT_CAP,"changed")
+        with self.assertRaises(PlanError):
+            DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id)
+        with self.assertRaises(PlanError):
+            DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id,
+                verify_prefix=lambda cp,steps:self.pad.snapshot().text=="hello")
+        self.assertEqual(self.j.checkpoint(run.run_id).state,"suspended")
+
+    async def test_old_instance_cannot_stop_new_incarnation(self):
+        run=DurableExecution(self.c,self.rt,self.plan())
+        run.interrupt()
+        self.rt.resume("desk")
+        resumed=DurableExecution(self.c,self.rt,self.plan(),resume_id=run.run_id)
+        self.assertGreater(resumed.incarnation,run.incarnation)
+        run.interrupt()
+        self.assertFalse(self.rt.paused)
+        self.assertEqual(self.j.checkpoint(run.run_id).state,"active")
+        self.assertEqual((await resumed.approve(resumed.prepare().token)).status,"verified")

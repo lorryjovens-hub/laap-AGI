@@ -40,6 +40,8 @@ class PlanJournal(Journal):
                 id TEXT PRIMARY KEY, digest TEXT NOT NULL, state TEXT NOT NULL,
                 created REAL NOT NULL, updated REAL NOT NULL
             )""")
+            if "incarnation" not in {r[1] for r in self.db.execute("PRAGMA table_info(sac_run)")}:
+                self.db.execute("ALTER TABLE sac_run ADD COLUMN incarnation INTEGER NOT NULL DEFAULT 0")
             self.db.execute("""CREATE TABLE IF NOT EXISTS sac_step (
                 run_id TEXT NOT NULL REFERENCES sac_run(id), position INTEGER NOT NULL,
                 step_id TEXT NOT NULL, body TEXT NOT NULL, capability TEXT NOT NULL,
@@ -66,7 +68,7 @@ class PlanJournal(Journal):
     def create(self, run_id, plan):
         with self.db:
             now = time.time()
-            self.db.execute("INSERT INTO sac_run VALUES (?,?,?,?,?)",
+            self.db.execute("INSERT INTO sac_run(id,digest,state,created,updated) VALUES (?,?,?,?,?)",
                             (run_id,plan.digest,"ready",now,now))
             self.db.executemany("INSERT INTO sac_step VALUES (?,?,?,?,?,?,NULL)",
                 [(run_id,i,s.id,s.body,s.capability,"waiting") for i,s in enumerate(plan.steps)])
@@ -79,7 +81,7 @@ class PlanJournal(Journal):
                                 "WHERE run_id=? ORDER BY position",(run_id,)).fetchall()
         return Checkpoint(run_id,row[0],row[1],tuple(steps))
 
-    def activate(self, run_id, plan, *, resume=False):
+    def activate(self, run_id, plan, *, resume=False, verify_prefix=None):
         cp = self.checkpoint(run_id)
         if cp.digest != plan.digest or cp.state != ("suspended" if resume else "ready"):
             raise PlanError("run state or compiled digest mismatch")
@@ -95,23 +97,31 @@ class PlanJournal(Journal):
                 break
         if any(r[3] != "waiting" for r in rows[prefix:]):
             raise PlanError("unresolved or terminal attempted step")
+        if resume and prefix:
+            # Old receipts prove a historical effect, not current world state.
+            if verify_prefix is None or verify_prefix(cp, plan.steps[:prefix]) is not True:
+                raise PlanError("host must revalidate verified prefix before continuation")
         with self.db:
-            result=self.db.execute("UPDATE sac_run SET state=?,updated=? WHERE id=? AND state=?",
+            result=self.db.execute("UPDATE sac_run SET state=?,updated=?,incarnation=incarnation+1 WHERE id=? AND state=?",
                 ("completed" if prefix==len(rows) else "active",time.time(),run_id,cp.state))
             if result.rowcount!=1:
                 raise PlanError("run changed")
-        return prefix
+        return prefix, self.db.execute("SELECT incarnation FROM sac_run WHERE id=?", (run_id,)).fetchone()[0]
 
-    def reserve_linked(self, action: Action, run_id: str, position: int):
+    def is_active(self, run_id, incarnation):
+        return self.db.execute("SELECT state,incarnation FROM sac_run WHERE id=?",
+                               (run_id,)).fetchone()==("active",incarnation)
+
+    def reserve_linked(self, action: Action, run_id: str, position: int, *, incarnation: int):
         """Atomic reservation: either both rows exist or neither does."""
         with self.db:
-            run=self.db.execute("SELECT state FROM sac_run WHERE id=?",(run_id,)).fetchone()
+            run=self.db.execute("SELECT state,incarnation FROM sac_run WHERE id=?",(run_id,)).fetchone()
             step=self.db.execute("SELECT body,capability,state FROM sac_step WHERE run_id=? AND position=?",
                                  (run_id,position)).fetchone()
             prior=self.db.execute("SELECT 1 FROM sac_step WHERE run_id=? AND position<? "
                                   "AND state NOT IN ('verified','attested') LIMIT 1",
                                   (run_id,position)).fetchone()
-            if run!=("active",) or step!=(action.body,action.capability,"waiting") or prior:
+            if run!=("active",incarnation) or step!=(action.body,action.capability,"waiting") or prior:
                 raise PlanError("step unavailable")
             result=self.db.execute("INSERT OR IGNORE INTO action_journal VALUES (?,?,?,?,?,?)",
                 (action.id,action.body,action.capability,"pending","",time.time()))
@@ -168,20 +178,20 @@ class PlanJournal(Journal):
             self.db.execute("UPDATE sac_step SET state='attested' WHERE run_id=? AND position=?",
                             (run_id,row[0]))
 
-    def stop(self, run_id, *, completed=False):
+    def stop(self, run_id, *, incarnation, completed=False):
         with self.db:
             if completed:
                 remaining=self.db.execute("SELECT 1 FROM sac_step WHERE run_id=? "
                     "AND state NOT IN ('verified','attested') LIMIT 1",(run_id,)).fetchone()
                 if remaining:
                     raise PlanError("cannot complete unfinished plan")
-            self.db.execute("UPDATE sac_run SET state=?,updated=? WHERE id=? AND state='active'",
-                ("completed" if completed else "suspended",time.time(),run_id))
+            self.db.execute("UPDATE sac_run SET state=?,updated=? WHERE id=? AND state='active' AND incarnation=?",
+                ("completed" if completed else "suspended",time.time(),run_id,incarnation))
 
 
 class DurableExecution(Execution):
     """SAC lifecycle on a PlanJournal; resume always requires new reviews."""
-    def __init__(self, compiler, runtime, raw_ir, *, resume_id=None, **kwargs):
+    def __init__(self, compiler, runtime, raw_ir, *, resume_id=None, verify_prefix=None, **kwargs):
         if not isinstance(runtime.journal,PlanJournal):
             raise PlanError("durable execution requires PlanJournal")
         super().__init__(compiler,runtime,raw_ir,**kwargs)
@@ -190,17 +200,21 @@ class DurableExecution(Execution):
             self.store.create(self.run_id,self.plan)
         else:
             self.run_id=ident(resume_id)
-        self._index=self.store.activate(self.run_id,self.plan,resume=resume_id is not None)
+        self._index,self.incarnation=self.store.activate(self.run_id,self.plan,
+            resume=resume_id is not None,verify_prefix=verify_prefix)
         if self._index==len(self.plan.steps):
             self.status="completed"
 
+    def _live(self):
+        return super()._live() and self.store.is_active(self.run_id,self.incarnation)
+
     async def _dispatch_action(self, action):
         return await self.runtime.dispatch(action,
-            reserve=lambda a:self.store.reserve_linked(a,self.run_id,self._index))
+            reserve=lambda a:self.store.reserve_linked(a,self.run_id,self._index,incarnation=self.incarnation))
 
     def _record(self, step, action_id, status, detail):
         if self.status in ("completed","halted"):
-            self.store.stop(self.run_id,completed=self.status=="completed")
+            self.store.stop(self.run_id,incarnation=self.incarnation,completed=self.status=="completed")
         return super()._record(step,action_id,status,detail)
 
     def prepare(self):
@@ -208,11 +222,15 @@ class DurableExecution(Execution):
             return super().prepare()
         except Exception:
             if self.status=="halted":
-                self.store.stop(self.run_id)
+                self.store.stop(self.run_id,incarnation=self.incarnation)
             raise
 
     def interrupt(self):
+        if not self.store.is_active(self.run_id,self.incarnation):
+            self.status="halted"
+            self._review=None
+            return
         try:
             super().interrupt()
         finally:
-            self.store.stop(self.run_id)
+            self.store.stop(self.run_id,incarnation=self.incarnation)
