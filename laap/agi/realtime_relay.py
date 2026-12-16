@@ -129,6 +129,9 @@ class Relay:
                 (obj["counter"],body,row[1],row[3],row[5]))
             if changed.rowcount!=1:
                 raise AuthError("session changed")
+        # A late heartbeat cannot silently extend an already lost lease.
+        if body in self._presence and self.presence(body) is None:
+            self._fence(body)
         self._presence[body]=Presence(body,row[3],row[1],row[4],self.clock())
         return response
 
@@ -139,7 +142,8 @@ class Relay:
     def _fence(self,body):
         had=body in self._leases or body in self._active
         self._leases.pop(body,None)
-        if had and self.runtime and body in self.runtime.epochs:
+        if (had and self.runtime and body in self.runtime.epochs
+                and body not in self.runtime.paused):
             self.runtime.takeover(body)
 
     def sweep(self):
@@ -175,9 +179,15 @@ class Relay:
 
     def close(self):
         self._closed=True
+        failures=[]
         for body in tuple(set(self._leases)|set(self._active)):
-            self._fence(body)
+            try:
+                self._fence(body)
+            except Exception:
+                failures.append(body)
         self._presence.clear()
+        if failures:
+            raise RuntimeError("relay shutdown fencing failed")
 
     def authorize_local(self,body,capability,params,version,*,ttl=2):
         """Host ONLY, after human review of exact local effect.
@@ -227,8 +237,11 @@ class Relay:
             return Receipt("","denied","lease stale or body busy")
         key=(body,lease.capability)
         cap=rt.adapters.get(key)
-        if cap is None or cap.current_version is None or cap.current_version()!=lease.state_ref:
-            return Receipt("","denied","resource changed")
+        try:
+            if cap is None or cap.current_version is None or cap.current_version()!=lease.state_ref:
+                raise ValueError
+        except Exception:
+            return Receipt("","denied","resource changed or unavailable")
         self._active[body]=lease
         granted=False
         try:
@@ -384,9 +397,17 @@ def create_app(relay:Relay,*,allow_loopback_http=False):
 
     async def watchdog(app):
         async def run():
-            while True:
-                await asyncio.sleep(.1)
-                relay.sweep()
+            try:
+                while True:
+                    await asyncio.sleep(.1)
+                    relay.sweep()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Watchdog failure closes admission instead of continuing
+                # to advertise a healthy control plane.
+                relay.close()
+                raise
         task=asyncio.create_task(run())
         try:
             yield

@@ -161,14 +161,20 @@ class Authority:
 
     def challenge(self,body):
         stamp=now_int(self.clock)
-        nonce=token()
         with self.db:
-            result=self.db.execute("UPDATE cs_body SET challenge=?,challenge_until=? "
-                "WHERE body=? AND revoked=0",(nonce,stamp+30,body))
-            if result.rowcount!=1:
+            row=self.db.execute("SELECT revoked,challenge,challenge_until FROM cs_body WHERE body=?",
+                                (body,)).fetchone()
+            if not row or row[0]:
                 raise AuthError("body not enrolled")
+            # Unauthenticated challenge fetches cannot overwrite a live nonce.
+            if row[1] and stamp<row[2]:
+                nonce,expires=row[1],row[2]
+            else:
+                nonce,expires=token(),stamp+30
+                self.db.execute("UPDATE cs_body SET challenge=?,challenge_until=? WHERE body=?",
+                                (nonce,expires,body))
         return sign(self.root_key,{"type":"body.challenge","identity":self.identity,"body":body,
-                "nonce":nonce,"expires":stamp+30})
+                "nonce":nonce,"expires":expires})
 
     def open(self,body,proof,*,ttl=120):
         ttl=seconds(ttl,300)

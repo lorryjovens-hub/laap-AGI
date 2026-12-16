@@ -33,3 +33,5 @@ Heartbeat is authenticated liveness, not evidence of physical safety.
 Metadata is historical and not live authority; no automatic memory/plan restore.
 Tests exercise real HTTP loopback with two independent databases and Ed25519,
 session replacement, revocation, expiry, version conflict and exact local action.
+
+Additional hardening: live challenges cannot be overwritten by unauthenticated fetches; late heartbeats cannot revive prior local control leases; watchdog failure closes admission. Tests include in-flight revocation and an actual TLS socket with certificate verification, rejection of an untrusted certificate and default plaintext denial. The TLS certificate in the test is ephemeral, not a deployment credential.
