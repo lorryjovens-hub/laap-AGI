@@ -59,3 +59,12 @@ semantic adapters; V7.1d: duplex audio, explicit discontinuity handling,
 interrupt-to-stop integration and measured latency. Add full package
 integration regression, process isolation and multi-body load tests before
 deployment.
+
+
+The expiry fast path skips scanning until the earliest known expiration.
+The provider scheduler uses Python 3.11+ asyncio timeout scopes and checks
+parent cancellation before publishing. Cancellation of the serving task
+also fences the generation and discards queued work. The test suite exercises
+independent body scheduling and proves that media proposals alone cannot
+authorize a V7.0b simulated action. The integration test is not a live device
+or model integration.

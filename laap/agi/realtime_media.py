@@ -103,6 +103,7 @@ class Mailbox:
         self._last: dict[str, int] = {}
         self._rotation: deque[str] = deque()
         self._count = self._bytes = 0
+        self._next_expiry = math.inf
         self._wake = asyncio.Event()
         self._closed = False
         self._stats: Counter[str] = Counter()
@@ -124,7 +125,11 @@ class Mailbox:
         return event
 
     def _expire(self, now: float):
-        # Capture times can be nonmonotonic: inspect all bounded entries.
+        # Fast path: most ingestion does not require a sweep. Capture times
+        # can be nonmonotonic, so on expiry inspect all bounded entries.
+        if now < self._next_expiry:
+            return
+        self._next_expiry = math.inf
         for source, q in self._queues.items():
             kept: deque[MediaEvent] = deque()
             while q:
@@ -133,6 +138,7 @@ class Mailbox:
                     self._stats["expired"] += 1
                 else:
                     kept.append(item)
+                    self._next_expiry = min(self._next_expiry, item.expires_at)
                     self._count += 1
                     self._bytes += len(item.payload)
             self._queues[source] = kept
@@ -176,6 +182,7 @@ class Mailbox:
         self._count += 1
         self._bytes += len(payload)
         self._last[source] = sequence
+        self._next_expiry = min(self._next_expiry, captured + spec.max_age)
         self._wake.set()
         return self._record(Publish.COALESCED if replacing else Publish.ACCEPTED)
 
@@ -199,6 +206,7 @@ class Mailbox:
         for q in self._queues.values():
             q.clear()
         self._count = self._bytes = 0
+        self._next_expiry = math.inf
         self._stats["discarded"] += count
         return count
 
@@ -277,8 +285,13 @@ class CognitiveScheduler:
                 task = asyncio.create_task(invoke())
                 self._active = task
                 try:
-                    result = await asyncio.wait_for(task,
-                        max(0.0, context.deadline - self.mailbox.clock()))
+                    async with asyncio.timeout(max(0.0,
+                            context.deadline - self.mailbox.clock())):
+                        result = await task
+                    # A provider may suppress a propagated parent cancellation.
+                    # Never publish a result when the serving task is cancelling.
+                    if asyncio.current_task().cancelling():
+                        raise asyncio.CancelledError
                     if (self._closed or context.generation != self.generation
                             or self.mailbox.clock() >= context.deadline):
                         self._stats["fenced"] += 1
@@ -299,6 +312,9 @@ class CognitiveScheduler:
                     self._stats["provider_errors"] += 1
                 finally:
                     self._active = None
+        except asyncio.CancelledError:
+            self.interrupt()
+            raise
         finally:
             self._serving = False
 

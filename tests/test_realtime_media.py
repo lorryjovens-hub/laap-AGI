@@ -220,3 +220,77 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(task, 1)
         self.assertEqual(maximum, 1)
         self.assertEqual(self.results, [1, 2])
+
+
+    async def test_parent_cancellation_fences_suppressed_cancel(self):
+        entered = asyncio.Event()
+        async def handler(event, context):
+            entered.set()
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                return "must not escape"
+        self.box.publish("mic", 1, b"x")
+        task = asyncio.create_task(self.scheduler.serve(handler, self.sink))
+        await asyncio.wait_for(entered.wait(), 1)
+        self.box.publish("mic", 2, b"queued")
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 1)
+        self.assertEqual(self.results, [])
+        self.assertEqual(self.box.metrics()["queued_events"], 0)
+        self.assertEqual(self.scheduler.generation, 1)
+
+    async def test_independent_body_schedulers(self):
+        other = Mailbox("other")
+        other.register("mic", StreamSpec(Modality.AUDIO, 1, 5, 128))
+        second = CognitiveScheduler(other)
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        async def slow(event, context):
+            entered.set()
+            await release.wait()
+            return "slow"
+        async def fast(event, context):
+            return "fast"
+        self.box.publish("mic", 1, b"x")
+        other.publish("mic", 1, b"x")
+        first_task = asyncio.create_task(self.scheduler.serve(slow, self.sink))
+        await asyncio.wait_for(entered.wait(), 1)
+        second_task = asyncio.create_task(second.serve(fast, self.sink))
+        await asyncio.wait_for(self.done.wait(), 1)
+        self.assertEqual(self.results, [(1, 0, "fast")])
+        second.close()
+        await asyncio.wait_for(second_task, 1)
+        self.scheduler.close()
+        await asyncio.wait_for(first_task, 1)
+
+    async def test_media_proposal_does_not_create_action_authority(self):
+        from laap.agi.realtime_fabric import Action, Journal, Runtime, SimulatedBody
+        journal = Journal(":memory:")
+        rt = Runtime(journal)
+        device = SimulatedBody()
+        rt.register_body("desk")
+        rt.register("desk", "set", device.capability())
+        try:
+            frame = rt.observe("desk", 1, "sim:v1")
+            async def handler(event, context):
+                # The trusted host binds the frame; a model can propose args.
+                return Action.from_frame(frame, "set", {"value": 7})
+            proposals = []
+            def sink(event, context, proposal):
+                proposals.append(proposal)
+                self.done.set()
+            self.box.publish("mic", 1, b"request")
+            task = asyncio.create_task(self.scheduler.serve(handler, sink))
+            await asyncio.wait_for(self.done.wait(), 1)
+            self.scheduler.close()
+            await asyncio.wait_for(task, 1)
+            self.assertEqual(device.calls, 0)
+            self.assertEqual((await rt.dispatch(proposals[0])).status, "denied")
+            self.assertEqual(device.calls, 0)
+            rt.grant("desk", "set", 10)
+            self.assertEqual((await rt.dispatch(proposals[0])).status, "verified")
+            self.assertEqual(device.value, 7)
+        finally:
+            journal.close()
