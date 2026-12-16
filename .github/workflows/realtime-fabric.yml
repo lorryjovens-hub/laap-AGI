@@ -9,6 +9,7 @@ on:
       - 'tests/test_realtime_*.py'
       - 'laap/agi/realtime_media.py'
       - 'laap/agi/realtime_gateway.py'
+      - 'laap/agi/realtime_desktop*.py'
       - '.github/workflows/realtime-fabric.yml'
 permissions:
   contents: read
@@ -29,7 +30,7 @@ jobs:
         run: |
           python - <<'PY'
           import importlib.util, sys, unittest
-          for leaf in ('realtime_fabric', 'realtime_media', 'realtime_gateway'):
+          for leaf in ('realtime_fabric', 'realtime_media', 'realtime_gateway', 'realtime_desktop'):
               name = 'laap.agi.' + leaf
               spec = importlib.util.spec_from_file_location(name, 'laap/agi/' + leaf + '.py')
               module = importlib.util.module_from_spec(spec)
@@ -41,3 +42,30 @@ jobs:
           PY
       - name: Run standalone simulated device example
         run: python laap/agi/realtime_fabric.py
+
+  graphical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system Tk and X11 capture dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk python3-pil xvfb xauth
+      - name: Test actual Tk widgets and local screen crop
+        env:
+          LAAP_TK_TEST: '1'
+        run: |
+          xvfb-run -a /usr/bin/python3 - <<'PY'
+          import importlib.util, sys, unittest
+          for leaf in ('realtime_fabric', 'realtime_media', 'realtime_gateway',
+                       'realtime_desktop', 'realtime_desktop_tk'):
+              name = 'laap.agi.' + leaf
+              spec = importlib.util.spec_from_file_location(name, 'laap/agi/' + leaf + '.py')
+              module = importlib.util.module_from_spec(spec)
+              sys.modules[name] = module
+              spec.loader.exec_module(module)
+          suite = unittest.defaultTestLoader.discover('tests', pattern='test_realtime_desktop_tk.py')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(not result.wasSuccessful())
+          PY
