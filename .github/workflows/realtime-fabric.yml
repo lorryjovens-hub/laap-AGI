@@ -1,0 +1,39 @@
+name: Realtime fabric reference tests
+on:
+  push:
+    branches:
+      - 'research/v7-realtime-cognitive-fabric'
+  pull_request:
+    paths:
+      - 'laap/agi/realtime_fabric.py'
+      - 'tests/test_realtime_fabric.py'
+      - '.github/workflows/realtime-fabric.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Test reference runtime without existing optional package dependencies
+        run: |
+          python - <<'PY'
+          import importlib.util, sys, unittest
+          name = 'laap.agi.realtime_fabric'
+          spec = importlib.util.spec_from_file_location(name, 'laap/agi/realtime_fabric.py')
+          module = importlib.util.module_from_spec(spec)
+          sys.modules[name] = module
+          spec.loader.exec_module(module)
+          suite = unittest.defaultTestLoader.discover('tests', pattern='test_realtime_fabric.py')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(not result.wasSuccessful())
+          PY
+      - name: Run standalone simulated device example
+        run: python laap/agi/realtime_fabric.py
