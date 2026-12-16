@@ -14,6 +14,7 @@ on:
       - 'laap/agi/realtime_sac*.py'
       - 'laap/agi/realtime_continuity.py'
       - 'laap/agi/realtime_replication.py'
+      - 'laap/agi/realtime_relay.py'
       - 'pyproject.toml'
       - 'laap/agi/cognitive_bus.py'
       - '.github/workflows/realtime-fabric.yml'
@@ -32,12 +33,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python -m pip install 'cryptography>=44,<49'
+      - run: python -m pip install 'cryptography>=44,<49' 'aiohttp>=3.9,<4'
       - name: Test reference runtime without existing optional package dependencies
         run: |
           python - <<'PY'
           import importlib.util, sys, unittest
-          for leaf in ('realtime_fabric', 'realtime_media', 'realtime_gateway', 'realtime_desktop', 'realtime_duplex', 'realtime_sac', 'realtime_sac_durable', 'realtime_sac_mcp', 'cognitive_bus', 'realtime_continuity', 'realtime_replication'):
+          for leaf in ('realtime_fabric', 'realtime_media', 'realtime_gateway', 'realtime_desktop', 'realtime_duplex', 'realtime_sac', 'realtime_sac_durable', 'realtime_sac_mcp', 'cognitive_bus', 'realtime_continuity', 'realtime_replication', 'realtime_relay'):
               name = 'laap.agi.' + leaf
               spec = importlib.util.spec_from_file_location(name, 'laap/agi/' + leaf + '.py')
               module = importlib.util.module_from_spec(spec)
