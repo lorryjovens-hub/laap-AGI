@@ -73,9 +73,24 @@ class LedgerTests(unittest.TestCase):
             self.ledger.append("e"+str(i),"memory.reference","memory",memory("m"+str(i)))
         state=parse_json(self.ledger.snapshot().state_json)
         self.assertEqual(len(state["memory_refs"]),128)
-        self.assertNotIn("episodic:m0",state["memory_refs"])
+        self.assertNotIn("8:episodic:m0",state["memory_refs"])
         self.assertEqual(self.ledger.verify(),self.ledger.snapshot())
         self.assertEqual(len(self.ledger.page(130,20)),10)
+
+    def test_memory_reference_namespace_collision(self):
+        for eid,ns,ref in (("e1","a:b","c"),("e2","a","b:c")):
+            self.ledger.append(eid,"memory.reference","memory",
+                {"namespace":ns,"ref":ref,"content_digest":digest(ref)})
+        self.assertEqual(len(parse_json(self.ledger.snapshot().state_json)["memory_refs"]),2)
+
+    def test_body_limit_keeps_high_water(self):
+        for i in range(64):
+            self.ledger.append("body"+str(i),"body.observation","host",
+                {"body":"b"+str(i),"epoch":1,"sequence":10,"state_digest":digest(i)})
+        for body,seq in (("new",1),("b0",9)):
+            with self.assertRaises(ContinuityError):
+                self.ledger.append("bad","body.observation","host",
+                    {"body":body,"epoch":1,"sequence":seq,"state_digest":digest(seq)})
 
     def test_concurrent_writer_fenced(self):
         second=StreamLedger(self.path,"agent-1")
@@ -128,6 +143,35 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(state["needs"]["competence"],.4)
             self.assertNotIn("narrative",state)
             self.assertNotIn("salience_map",state["attention"])
+        finally:
+            journal.close()
+            ledger.close()
+
+
+    async def test_recurring_checkpoint_state_is_not_deduplicated(self):
+        ledger=StreamLedger(":memory:","agent-1")
+        journal=PlanJournal(":memory:")
+        try:
+            rt=Runtime(journal)
+            pad=Scratchpad()
+            rt.register_body("desk")
+            for cap in (TEXT_CAP,MARK_CAP):
+                rt.register("desk",cap,surface_capability(pad,cap))
+            r=Registry()
+            bind_pad(r,pad)
+            r.seal()
+            compiler=Compiler(r)
+            run=DurableExecution(compiler,rt,ir(step()))
+            bridge=ContinuityBridge(ledger,journal)
+            first=bridge.checkpoint(run.run_id)
+            run.interrupt()
+            bridge.checkpoint(run.run_id)
+            rt.resume("desk")
+            resumed=DurableExecution(compiler,rt,ir(step()),resume_id=run.run_id)
+            third=bridge.checkpoint(resumed.run_id)
+            self.assertNotEqual(first.event_id,third.event_id)
+            self.assertEqual(third.sequence,3)
+            self.assertEqual(parse_json(ledger.verify().state_json)["tasks"][run.run_id]["state"],"active")
         finally:
             journal.close()
             ledger.close()

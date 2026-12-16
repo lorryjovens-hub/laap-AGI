@@ -47,3 +47,6 @@ flowchart LR
 V7.3b: authenticated replication envelopes, replay/rollback protection and
 explicit body session handoff. LifeKey signing and protected key storage
 remain separate gates. Full-package regression and retention policy required.
+
+## Hardening
+Body high-water marks are retained for all 64 admitted bodies; a new body beyond the cap is rejected rather than evicting an anti-replay marker. Memory keys are length-prefixed. The pull bridge deduplicates only consecutive equal state for a given run/action; recurring active/suspended/active transitions remain distinct. This is still a historical projection, not a live authorization record.

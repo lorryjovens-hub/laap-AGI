@@ -153,7 +153,8 @@ def reduce_state(state, event):
     if kind=="cognitive.snapshot":
         state["cognition"]=obj
     elif kind=="memory.reference":
-        key=obj["namespace"]+":"+obj["ref"]
+        # Length-prefixed namespace avoids delimiter collisions.
+        key=str(len(obj["namespace"]))+":"+obj["namespace"]+":"+obj["ref"]
         state["memory_refs"].pop(key,None)
         state["memory_refs"][key]=obj
         while len(state["memory_refs"])>128:
@@ -173,12 +174,14 @@ def reduce_state(state, event):
     else:
         key=obj["body"]
         previous=state["bodies"].get(key)
+        if previous is None and len(state["bodies"])>=64:
+            raise ContinuityError("body registration limit reached")
         if previous and (obj["epoch"],obj["sequence"]) <= (previous["epoch"],previous["sequence"]):
             raise ContinuityError("body observation regressed")
         state["bodies"].pop(key,None)
         state["bodies"][key]=obj
-        while len(state["bodies"])>64:
-            state["bodies"].pop(next(iter(state["bodies"])))
+        # Do not evict body high-water marks: otherwise old observations
+        # could re-enter after eviction.
 
 
 def empty_state():
@@ -219,6 +222,8 @@ class StreamLedger:
         p=parse_json(parents)
         if type(p) is not list or len(p)>8:
             raise ContinuityError("invalid causal parents")
+        if canonical(p)!=parents or any(type(x) is not str for x in p):
+            raise ContinuityError("noncanonical causal parents")
         return StreamEvent(seq,eid,kind,source,tuple(p),payload,previous,stamp,h)
 
     def _replay(self):
@@ -254,6 +259,8 @@ class StreamLedger:
         existing=self.db.execute("SELECT * FROM cs_event WHERE event_id=?",(event_id,)).fetchone()
         if existing:
             e=self._row(existing)
+            if digest(e.envelope(self.identity))!=e.digest:
+                raise ContinuityError("existing event digest mismatch")
             if (e.kind,e.source,e.parents,e.payload_json)!=(kind,source,parents,raw):
                 raise ContinuityError("event ID reused with different content")
             return e
@@ -319,8 +326,9 @@ class ContinuityBridge:
         cp=self.plans.checkpoint(run_id)
         obj={"run_id":cp.run_id,"plan_digest":cp.digest,"state":cp.state,
              "steps":[list(row) for row in cp.steps]}
-        # Content-derived event ID makes repeated pulls idempotent.
-        return self.ledger.append("task:"+digest(obj),"task.checkpoint","sac",obj,parents=parents)
+        # Identical content can recur after suspension/resume. Include the
+        # prior event for this run, not merely the content, in its identity.
+        return self._pull("task.checkpoint","sac","run_id",run_id,obj,parents)
 
     def receipt(self,action_id,*,parents=()):
         row=self.plans.db.execute("SELECT body,capability,status FROM action_journal WHERE id=?",
@@ -328,7 +336,20 @@ class ContinuityBridge:
         if row is None:
             raise ContinuityError("unknown action receipt")
         obj={"action_id":action_id,"body":row[0],"capability":row[1],"status":row[2]}
-        return self.ledger.append("receipt:"+digest(obj),"action.receipt","runtime",obj,parents=parents)
+        return self._pull("action.receipt","runtime","action_id",action_id,obj,parents)
+
+    def _pull(self,kind,source,key,value,obj,parents):
+        row=self.ledger.db.execute("SELECT * FROM cs_event WHERE kind=? "
+            "AND json_extract(payload,?)=? ORDER BY sequence DESC LIMIT 1",
+            (kind,"$."+key,value)).fetchone()
+        prior=self.ledger._row(row) if row else None
+        if prior and prior.payload_json==canonical(obj):
+            # Idempotent only for consecutive equal authoritative state.
+            if prior.parents!=parents:
+                raise ContinuityError("existing pull has different causal parents")
+            return self.ledger.append(prior.event_id,kind,source,obj,parents=parents)
+        eid=source+":"+digest({"payload":obj,"prior":prior.digest if prior else ZERO})
+        return self.ledger.append(eid,kind,source,obj,parents=parents)
 
     def cognition(self,event_id,bus,*,parents=()):
         return self.ledger.append(event_id,"cognitive.snapshot","cognitive_bus",
