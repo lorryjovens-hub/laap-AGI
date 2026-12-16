@@ -29,3 +29,15 @@ CognitiveBus. Root key and device keys must never be logged or shared.
 Tests use real Ed25519 keys, independent SQLite files, challenge replay,
 request replay, revocation, restart, signature rejection, atomic page
 validation and external anchor rollback detection. No live network needed.
+
+
+## Hardening
+Challenges are root-signed. A session ticket binds the challenge nonce; the
+replica consumes that nonce and persists a strictly increasing session epoch.
+Signed nonempty pages are retained atomically with event rows; reopening a
+replica revalidates root signatures and reconstructs the chain, checking the
+event index exactly. Previously admitted history remains readable after
+session expiry. Signed pages increase disk usage. A trusted external anchor
+is still required to detect truncation of an otherwise valid signed prefix,
+and root/database rollback and clock manipulation remain deployment concerns.
+No actual action lease or LifeKey protected key storage is implemented.

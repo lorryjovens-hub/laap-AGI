@@ -39,7 +39,7 @@ def unb64(value, size=None, limit=MAX_PACKET):
         raw = base64.b64decode(value, validate=True)
     except (ValueError, binascii.Error):
         raise AuthError("invalid encoded field") from None
-    if b64(raw) != value or (size is not None and len(raw)!=size):
+    if len(raw)>limit or b64(raw) != value or (size is not None and len(raw)!=size):
         raise AuthError("invalid encoded field")
     return raw
 
@@ -167,8 +167,8 @@ class Authority:
                 "WHERE body=? AND revoked=0",(nonce,stamp+30,body))
             if result.rowcount!=1:
                 raise AuthError("body not enrolled")
-        return {"type":"body.challenge","identity":self.identity,"body":body,
-                "nonce":nonce,"expires":stamp+30}
+        return sign(self.root_key,{"type":"body.challenge","identity":self.identity,"body":body,
+                "nonce":nonce,"expires":stamp+30})
 
     def open(self,body,proof,*,ttl=120):
         ttl=seconds(ttl,300)
@@ -192,7 +192,7 @@ class Authority:
                 raise AuthError("challenge consumed")
         return sign(self.root_key,{"type":"body.session","identity":self.identity,
             "body":body,"session":sid,"epoch":row[1]+1,"expires":stamp+ttl,
-            "scope":"continuity.read"})
+            "challenge":row[3],"scope":"continuity.read"})
 
     def revoke(self,body):
         with self.db:
@@ -265,6 +265,7 @@ class Replica:
         self.session=None
         self.counter=0
         self.pending=None
+        self.pending_challenge=None
         self.db=sqlite3.connect(path)
         try:
             self.db.execute("PRAGMA journal_mode=WAL")
@@ -277,13 +278,33 @@ class Replica:
                 elif rows!=[(identity,body,root)]:
                     raise AuthError("replica pin mismatch")
                 self.db.execute("CREATE TABLE IF NOT EXISTS replica_event(seq INTEGER PRIMARY KEY, wire TEXT NOT NULL)")
+                self.db.execute("CREATE TABLE IF NOT EXISTS replica_session(epoch INTEGER NOT NULL)")
+                if not self.db.execute("SELECT 1 FROM replica_session").fetchone():
+                    self.db.execute("INSERT INTO replica_session VALUES (0)")
+                self.db.execute("CREATE TABLE IF NOT EXISTS replica_page(first_seq INTEGER PRIMARY KEY, packet TEXT NOT NULL)")
             self.state,self.sequence,self.head,self.seen=empty_state(),0,ZERO,set()
-            for seq,raw in self.db.execute("SELECT seq,wire FROM replica_event ORDER BY seq"):
-                obj=parse_json(raw)
-                if seq!=self.sequence+1:
-                    raise AuthError("replica sequence gap")
-                self._apply(obj,self.state,self.seen,self.sequence,self.head)
-                self.sequence,self.head=seq,obj["digest"]
+            # Reconstruct only from retained root-signed pages; the row index
+            # must exactly match their events. Expiry is checked on admission,
+            # not on historical replay.
+            for first,raw in self.db.execute("SELECT first_seq,packet FROM replica_page ORDER BY first_seq"):
+                obj=exact(verify(self.root_key,parse_json(raw)),
+                          "type identity body session epoch counter nonce after previous events head expires")
+                if (first!=self.sequence+1 or obj["type"]!="continuity.batch"
+                        or obj["identity"]!=self.identity or obj["body"]!=self.body
+                        or obj["after"]!=self.sequence or obj["previous"]!=self.head
+                        or type(obj["events"]) is not list or not 1<=len(obj["events"])<=MAX_BATCH):
+                    raise AuthError("invalid historical signed page")
+                for event in obj["events"]:
+                    self._apply(event,self.state,self.seen,self.sequence,self.head)
+                    row=self.db.execute("SELECT wire FROM replica_event WHERE seq=?",
+                                        (event["sequence"],)).fetchone()
+                    if row!=(canonical(event),):
+                        raise AuthError("replica event index mismatch")
+                    self.sequence,self.head=event["sequence"],event["digest"]
+                if self.head!=obj["head"]:
+                    raise AuthError("historical page head mismatch")
+            if self.db.execute("SELECT COUNT(*) FROM replica_event").fetchone()[0]!=self.sequence:
+                raise AuthError("unsigned or missing replica events")
             if anchor is not None:
                 seq,h=anchor
                 if type(seq) is not int or not 0<=seq<=self.sequence:
@@ -301,8 +322,8 @@ class Replica:
     def anchor(self):
         return self.sequence,self.head
 
-    def proof(self,challenge):
-        exact(challenge,"type identity body nonce expires")
+    def proof(self,packet):
+        challenge=exact(verify(self.root_key,packet),"type identity body nonce expires")
         stamp=now_int(self.clock)
         if (challenge["type"]!="body.challenge" or challenge["identity"]!=self.identity
                 or challenge["body"]!=self.body or type(challenge["expires"]) is not int
@@ -311,17 +332,25 @@ class Replica:
         ident(challenge["nonce"])
         self.session=None
         self.pending=None
+        self.pending_challenge=challenge["nonce"]
         return sign(self.device_key,{**challenge,"type":"body.proof"})
 
     def accept_session(self,packet):
-        obj=exact(verify(self.root_key,packet),"type identity body session epoch expires scope")
+        obj=exact(verify(self.root_key,packet),"type identity body session epoch expires challenge scope")
         stamp=now_int(self.clock)
         if (obj["type"]!="body.session" or obj["identity"]!=self.identity or obj["body"]!=self.body
-                or obj["scope"]!="continuity.read" or type(obj["epoch"]) is not int
+                or obj["scope"]!="continuity.read" or self.pending_challenge is None
+                or obj["challenge"]!=self.pending_challenge or type(obj["epoch"]) is not int
                 or obj["epoch"]<=0 or type(obj["expires"]) is not int
                 or not stamp<obj["expires"]<=stamp+300):
             raise AuthError("invalid read session")
         ident(obj["session"])
+        with self.db:
+            result=self.db.execute("UPDATE replica_session SET epoch=? WHERE epoch<?",
+                                   (obj["epoch"],obj["epoch"]))
+            if result.rowcount!=1:
+                raise AuthError("stale session epoch")
+        self.pending_challenge=None
         self.session=Session(obj["session"],self.body,obj["epoch"],obj["expires"])
         self.counter=0
         self.pending=None
@@ -384,6 +413,9 @@ class Replica:
             raise AuthError("page head mismatch")
         with self.db:
             self.db.executemany("INSERT INTO replica_event VALUES (?,?)",rows)
+            if rows:
+                self.db.execute("INSERT INTO replica_page VALUES (?,?)",
+                                (rows[0][0],canonical(packet)))
         self.state,self.seen,self.sequence,self.head=state,seen,seq,head
         self.counter=p["counter"]
         self.pending=None

@@ -115,7 +115,7 @@ class ReplicationTests(unittest.TestCase):
                     clock=self.clock,anchor=anchor)
 
     def test_device_key_mismatch(self):
-        challenge=self.a.challenge("desk")
+        challenge=verify(self.key.public_key(),self.a.challenge("desk"))
         with self.assertRaises(AuthError):
             self.a.open("desk",sign(self.key,{**challenge,"type":"body.proof"}))
 
@@ -126,3 +126,39 @@ class ReplicationTests(unittest.TestCase):
         obj["head"]="f"*64
         with self.assertRaises(AuthError):
             self.a.batch("desk",sign(self.device,obj),self.l)
+
+
+    def test_signed_challenge_and_bound_ticket(self):
+        challenge=self.a.challenge("desk")
+        obj=verify(self.key.public_key(),challenge)
+        with self.assertRaises(AuthError):
+            self.r.proof(sign(self.device,obj))
+        proof=self.r.proof(challenge)
+        first=self.a.open("desk",proof)
+        self.r.accept_session(first)
+        self.r.proof(self.a.challenge("desk"))
+        with self.assertRaises(AuthError):
+            self.r.accept_session(first)
+
+    def test_historical_signature_revalidated_on_restart(self):
+        self.connect()
+        self.r.accept(self.a.batch("desk",self.r.request(),self.l))
+        row=self.r.db.execute("SELECT packet FROM replica_page").fetchone()[0]
+        from laap.agi.realtime_gateway import parse_json
+        from laap.agi.realtime_sac import canonical
+        original=parse_json(row)
+        forged=sign(self.device,verify(self.key.public_key(),original))
+        with self.r.db:
+            self.r.db.execute("UPDATE replica_page SET packet=?",(canonical(forged),))
+        with self.assertRaises(AuthError):
+            Replica(str(self.path/"replica"),"agent","desk",self.root,self.device,clock=self.clock)
+
+    def test_expired_history_remains_readable(self):
+        self.connect()
+        self.r.accept(self.a.batch("desk",self.r.request(),self.l))
+        expected=self.r.anchor()
+        self.now[0]+=1000
+        self.r.close()
+        self.r=Replica(str(self.path/"replica"),"agent","desk",self.root,self.device,clock=self.clock)
+        self.assertEqual(self.r.anchor(),expected)
+        self.assertIsNone(self.r.session)
