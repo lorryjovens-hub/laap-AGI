@@ -85,3 +85,22 @@ class MemoryRevision:
         if row is None:
             raise StreamError("memory_unverified")
         return MemoryView(row[0], tuple(json.loads(row[1])))
+
+    def resolve(self, claim, revision, reference, authorized_lookup):
+        """Trusted caller supplies an existing owner/body-scoped memory reader.
+        Only a reference committed at the requested revision can be resolved.
+        Returned contents are not persisted or broadcast by CSF.
+        """
+        import json
+        self.journal._check(claim)
+        number(revision, 1)
+        ident(reference)
+        with closing(self.journal._connect()) as db:
+            self.journal._require_active(db)
+            row = db.execute("SELECT refs FROM csf_memory_versions WHERE revision=?", (revision,)).fetchone()
+        if not row or reference not in json.loads(row[0]):
+            raise StreamError("memory_unavailable")
+        result = authorized_lookup(claim, revision, reference)
+        if result is None:
+            raise StreamError("memory_unavailable")
+        return result
