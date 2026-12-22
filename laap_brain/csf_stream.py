@@ -88,8 +88,8 @@ class CsfJournal:
         return db
 
     def _require_active(self, db):
-        row = db.execute("SELECT active FROM csf_host WHERE singleton=1").fetchone()
-        if row != (1,):
+        row = db.execute("SELECT h.active,i.epoch FROM csf_host h JOIN identity i ON h.singleton=i.singleton WHERE h.singleton=1").fetchone()
+        if row != (1, self.epoch):
             raise StreamError("host_frozen")
 
     def _check(self, claim):
