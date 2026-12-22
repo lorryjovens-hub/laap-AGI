@@ -75,6 +75,8 @@ class CsfJournal:
             db.execute("CREATE TABLE IF NOT EXISTS identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), owner TEXT NOT NULL, brain TEXT NOT NULL, epoch TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS frames (seq INTEGER PRIMARY KEY, event_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL)")
             db.execute("INSERT OR IGNORE INTO identity VALUES (1,?,?,?)", (self.owner, self.brain, uuid.uuid4().hex))
+            db.execute("CREATE TABLE IF NOT EXISTS csf_host (singleton INTEGER PRIMARY KEY CHECK(singleton=1), active INTEGER NOT NULL)")
+            db.execute("INSERT OR IGNORE INTO csf_host VALUES (1,1)")
             owner, brain, self.epoch = db.execute("SELECT owner,brain,epoch FROM identity WHERE singleton=1").fetchone()
             if (owner, brain) != (self.owner, self.brain):
                 raise StreamError("authority_mismatch")
@@ -84,6 +86,11 @@ class CsfJournal:
         db.execute("PRAGMA busy_timeout=5000")
         db.execute("PRAGMA synchronous=FULL")
         return db
+
+    def _require_active(self, db):
+        row = db.execute("SELECT active FROM csf_host WHERE singleton=1").fetchone()
+        if row != (1,):
+            raise StreamError("host_frozen")
 
     def _check(self, claim):
         if not isinstance(claim, VerifiedBody) or (claim.owner_id, claim.brain_id) != (self.owner, self.brain):
@@ -104,6 +111,7 @@ class CsfJournal:
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            self._require_active(db)
             existing = db.execute("SELECT seq,payload FROM frames WHERE event_id=?", (event_id,)).fetchone()
             if existing:
                 if existing[1] != encoded or existing[0] != expected_seq + 1:
@@ -134,6 +142,7 @@ class CsfJournal:
             raise StreamError("epoch_mismatch")
         with closing(self._connect()) as db, db:
             db.execute("BEGIN")
+            self._require_active(db)
             head = db.execute("SELECT COALESCE(MAX(seq),0) FROM frames").fetchone()[0]
             if after_seq > head:
                 raise StreamError("stale_cursor")
