@@ -147,8 +147,8 @@ class CognitiveBusSyncNode:
             # 开发模式降级：生成临时密钥（不安全，仅适合本地测试）
             psk = secrets.token_hex(32)
             logger.warning(
-                f"CognitiveBus running without pre-shared key, generated ephemeral key: {psk}"
-                f"（仅适合开发模式）"
+                "CognitiveBus running without pre-shared key; using an ephemeral key "
+                "(local development only)"
             )
         # 派生 HMAC 密钥（不直接使用原始 PSK）
         self._hmac_key = hashlib.sha256(psk.encode("utf-8")).digest()

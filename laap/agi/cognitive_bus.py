@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple, Callable
 from enum import Enum
 import time, logging, threading, json, uuid, os
+import tempfile
 from collections import defaultdict, deque
 
 logger = logging.getLogger("laap.agi.cognitive_bus")
@@ -496,17 +497,36 @@ class CognitiveBus:
             return False
 
     def save_state(self) -> bool:
-        """Save current state to disk."""
-        if not self._state_file:
-            return False
-        try:
-            with open(self._state_file, 'w', encoding='utf-8') as f:
-                json.dump(self._state_to_dict(), f, indent=2, ensure_ascii=False)
-            self._last_save_time = time.time()
-            return True
-        except Exception as e:
-            logger.warning(f"Failed to save state: {e}")
-            return False
+        """Atomically replace the single-owner checkpoint; preserve the old file on failure."""
+        with self._lock:
+            if not self._state_file:
+                return False
+            temp_path = None
+            try:
+                payload = json.dumps(self._state_to_dict(), indent=2,
+                                     ensure_ascii=False, allow_nan=False)
+                directory = os.path.dirname(os.path.abspath(self._state_file))
+                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
+                                                 dir=directory, prefix=".cognitive-",
+                                                 suffix=".tmp", delete=False) as f:
+                    temp_path = f.name
+                    f.write(payload)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(temp_path, self._state_file)
+                self._last_save_time = time.time()
+                return True
+            except Exception as e:
+                logger.warning("Failed to save state: %s", type(e).__name__)
+                return False
+            finally:
+                if temp_path is not None:
+                    try:
+                        os.unlink(temp_path)
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        logger.warning("Failed to remove temporary cognitive checkpoint")
 
     def write_prompt_file(self):
         """Write the cognitive state prompt block to a file for LLM injection."""

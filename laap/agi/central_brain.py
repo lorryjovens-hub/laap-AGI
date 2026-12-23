@@ -30,6 +30,7 @@ class TaskStatus(str, Enum):
     DONE = "done"
     FAILED = "failed"
     BLOCKED = "blocked"  # waiting for dependency
+    OUTCOME_UNKNOWN = "outcome_unknown"  # requires trusted reconciliation
 
 
 class AgentRole(str, Enum):
@@ -80,7 +81,8 @@ class BrainResult:
         self.tasks_assigned: List[BrainTask] = []
         self.tasks_blocked: List[BrainTask] = []
         self.tasks_failed: List[BrainTask] = []
-        self.dead_agents_reassigned: int = 0
+        self.dead_agents_reassigned: int = 0  # compatibility: never auto-redispatch
+        self.tasks_outcome_unknown: List[BrainTask] = []
         self.recommendations: List[str] = []
 
 
@@ -92,7 +94,7 @@ class CentralBrain:
       3. Build dependency-aware execution plan
       4. Match tasks to best agents (capability + load)
       5. Assign tasks
-      6. Monitor progress, reassign dead agent tasks
+      6. Monitor progress, quarantine uncertain external outcomes
     """
 
     def __init__(self, name: str = "central-brain"):
@@ -163,12 +165,13 @@ class CentralBrain:
                         agent_id=agent.agent_id, name=agent.name
                     )
 
-            # Step 2: Mark dead agent tasks for reassignment
+            # An offline executor may already have performed the action.
+            # Retain its identity and quarantine; absence is not a retry receipt.
             for task in self.tasks.values():
-                if task.status == TaskStatus.RUNNING and task.assigned_to not in agent_map:
-                    task.status = TaskStatus.QUEUED
-                    task.assigned_to = ""
-                    result.dead_agents_reassigned += 1
+                if (task.status in (TaskStatus.ASSIGNED, TaskStatus.RUNNING)
+                        and task.assigned_to not in agent_map):
+                    task.status = TaskStatus.OUTCOME_UNKNOWN
+                    result.tasks_outcome_unknown.append(task)
 
             # Step 3: Find queued tasks with satisfied dependencies
             ready = []
@@ -204,9 +207,9 @@ class CentralBrain:
                     result.tasks_failed.append(task)
 
         # Step 5: Generate recommendations
-        if result.dead_agents_reassigned > 0:
+        if result.tasks_outcome_unknown:
             result.recommendations.append(
-                f"Reassigned {result.dead_agents_reassigned} tasks from dead agents"
+                f"{len(result.tasks_outcome_unknown)} tasks require outcome reconciliation"
             )
         if result.tasks_blocked:
             result.recommendations.append(
@@ -220,11 +223,21 @@ class CentralBrain:
         return result
 
     def report_completion(self, task_id: str, success: bool = True,
-                          result: Any = None):
-        """Called when an agent finishes a task."""
+                          result: Any = None, *, agent_id: Optional[str] = None):
+        """Apply a completion from a trusted caller; never reopen a terminal task.
+
+        Unknown outcomes require the original executor ID. The transport must
+        authenticate that identity and validate the receipt before calling.
+        """
         with self._lock:
             task = self.tasks.get(task_id)
-            if not task:
+            if not task or task.status not in (
+                TaskStatus.ASSIGNED, TaskStatus.RUNNING, TaskStatus.OUTCOME_UNKNOWN
+            ):
+                return
+            if agent_id is not None and agent_id != task.assigned_to:
+                return
+            if task.status == TaskStatus.OUTCOME_UNKNOWN and agent_id is None:
                 return
 
             task.status = TaskStatus.DONE if success else TaskStatus.FAILED
@@ -261,8 +274,8 @@ class CentralBrain:
             cap_score = self._capability_match(task.required_capabilities,
                                                 agent.capabilities if hasattr(agent, 'capabilities') else [])
 
-            if cap_score == 0.0 and task.required_capabilities:
-                continue  # Skip completely incapable agents
+            if cap_score != 1.0:
+                continue  # Every required capability must be present
 
             # Load score (lower load = better)
             load = self.agent_loads.get(agent.agent_id)
@@ -289,15 +302,10 @@ class CentralBrain:
         if not available:
             return 0.0
 
-        matches = 0
-        for req in required:
-            req_lower = req.lower()
-            for avail in available:
-                if req_lower in avail.lower() or avail.lower() in req_lower:
-                    matches += 1
-                    break
-
-        return matches / len(required)
+        # Capability IDs are opaque and case-sensitive. Aliases must be
+        # resolved explicitly by the capability registry, not substring matching.
+        available_ids = set(available)
+        return sum(req in available_ids for req in required) / len(required)
 
     def _role_match(self, task: BrainTask, role: str) -> float:
         """Bonus score for role alignment."""
@@ -334,6 +342,8 @@ class CentralBrain:
             blocked = []
             done = []
             running = []
+            unknown = []
+            failed = []
 
             for task in self.tasks.values():
                 if task.status == TaskStatus.DONE:
@@ -342,6 +352,10 @@ class CentralBrain:
                     running.append(task)
                 elif task.status == TaskStatus.BLOCKED:
                     blocked.append(task)
+                elif task.status == TaskStatus.OUTCOME_UNKNOWN:
+                    unknown.append(task)
+                elif task.status == TaskStatus.FAILED:
+                    failed.append(task)
                 else:
                     ready.append(task)
 
@@ -351,6 +365,8 @@ class CentralBrain:
                 "running": len(running),
                 "ready": len(ready),
                 "blocked": len(blocked),
+                "outcome_unknown": len(unknown),
+                "failed": len(failed),
                 "agents": len(self.agent_loads),
                 "dependencies": dict(self._dependency_graph),
             }
