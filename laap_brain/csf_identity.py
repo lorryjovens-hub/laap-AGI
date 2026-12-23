@@ -47,6 +47,7 @@ class Device:
     account: Account
     body_id: str
     scopes: frozenset[str]
+    epoch: str
 
     def claim(self):
         return VerifiedBody(self.account.account_id, self.account.brain_id, self.body_id)
@@ -98,10 +99,10 @@ class IdentityAuthority:
                 CREATE TABLE IF NOT EXISTS invites (
                     digest TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id),
                     session TEXT NOT NULL, body TEXT UNIQUE NOT NULL,
-                    scopes TEXT NOT NULL, expiry INTEGER NOT NULL);
+                    scopes TEXT NOT NULL, epoch TEXT NOT NULL, expiry INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS devices (
                     body TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id),
-                    digest TEXT UNIQUE NOT NULL, scopes TEXT NOT NULL,
+                    digest TEXT UNIQUE NOT NULL, scopes TEXT NOT NULL, epoch TEXT NOT NULL,
                     expiry INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
             """)
 
@@ -218,8 +219,9 @@ class IdentityAuthority:
             self._session(db, session)
             db.execute("DELETE FROM sessions WHERE digest=?", (_digest(session),))
 
-    def invite(self, session, scopes, *, ttl=300):
+    def invite(self, session, scopes, *, epoch, ttl=300):
         """Explicit owner-approved, high-entropy, one-use device enrollment secret."""
+        ident(epoch)
         number(ttl, 1, 600)
         if not isinstance(scopes, list) or not scopes or any(
                 not isinstance(s, str) or s not in SCOPES for s in scopes):
@@ -227,9 +229,9 @@ class IdentityAuthority:
         code, body = _token(), _id()
         with self._tx() as db:
             account = self._session(db, session, fresh=True)
-            db.execute("INSERT INTO invites VALUES(?,?,?,?,?,?)",
+            db.execute("INSERT INTO invites VALUES(?,?,?,?,?,?,?)",
                        (_digest(code), account.account_id, _digest(session), body,
-                        json.dumps(sorted(set(scopes))), self._now() + ttl))
+                        json.dumps(sorted(set(scopes))), epoch, self._now() + ttl))
         return body, code
 
     def redeem(self, code):
@@ -237,7 +239,7 @@ class IdentityAuthority:
         token = _token()
         with self._tx() as db:
             now = self._now()
-            row = db.execute("""SELECT i.account,i.body,i.scopes FROM invites i
+            row = db.execute("""SELECT i.account,i.body,i.scopes,i.epoch FROM invites i
                 JOIN sessions s ON i.session=s.digest AND i.account=s.account
                 WHERE i.digest=? AND i.expiry>? AND s.expiry>?""",
                              (_digest(code), now, now)).fetchone()
@@ -245,28 +247,28 @@ class IdentityAuthority:
                 raise StreamError("invite_unavailable")
             account = self._account(db, row[0])
             db.execute("DELETE FROM invites WHERE digest=?", (_digest(code),))
-            db.execute("INSERT INTO devices(body,account,digest,scopes,expiry) VALUES(?,?,?,?,?)",
-                       (row[1], account.account_id, _digest(token), row[2], now + TOKEN_TTL))
-        return Device(account, row[1], frozenset(json.loads(row[2]))), token
+            db.execute("INSERT INTO devices(body,account,digest,scopes,epoch,expiry) VALUES(?,?,?,?,?,?)",
+                       (row[1], account.account_id, _digest(token), row[2], row[3], now + TOKEN_TTL))
+        return Device(account, row[1], frozenset(json.loads(row[2])), row[3]), token
 
     def verify_device(self, token, scope):
         if scope not in SCOPES:
             raise StreamError("unauthorized")
         with closing(self._connect()) as db:
-            row = db.execute("""SELECT account,body,scopes FROM devices
+            row = db.execute("""SELECT account,body,scopes,epoch FROM devices
                 WHERE digest=? AND revoked=0 AND expiry>?""",
                              (_digest(token), self._now())).fetchone()
             if not row or scope not in json.loads(row[2]):
                 raise StreamError("unauthorized")
-            return Device(self._account(db, row[0]), row[1], frozenset(json.loads(row[2])))
+            return Device(self._account(db, row[0]), row[1], frozenset(json.loads(row[2])), row[3])
 
     def list_devices(self, session):
         with closing(self._connect()) as db:
             account = self._session(db, session)
-            rows = db.execute("""SELECT body,scopes,expiry,revoked FROM devices
+            rows = db.execute("""SELECT body,scopes,expiry,revoked,epoch FROM devices
                 WHERE account=? ORDER BY body""", (account.account_id,)).fetchall()
             return [{"body_id": b, "scopes": json.loads(s), "expires_at": e,
-                     "revoked": bool(r)} for b, s, e, r in rows]
+                     "revoked": bool(r), "epoch": epoch} for b, s, e, r, epoch in rows]
 
     def revoke(self, session, body_id):
         ident(body_id)

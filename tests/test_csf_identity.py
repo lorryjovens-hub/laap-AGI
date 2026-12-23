@@ -33,7 +33,10 @@ class Identity(unittest.TestCase):
         return a, s
 
     def device(self, session, scopes=("csf.read", "memory.read")):
-        body, code = self.id.invite(session, list(scopes))
+        account = self.id.account(session)
+        if account not in self.journals:
+            self.journal(account, "fixture")
+        body, code = self.access.invite(session, list(scopes))
         d, t = self.id.redeem(code)
         self.assertEqual(d.body_id, body)
         with self.assertRaises(StreamError):
@@ -80,6 +83,7 @@ class Identity(unittest.TestCase):
                                              reference="m1"), "Alice-only")
         self.assertEqual(self.access.resolve(bt, epoch=jb.epoch, revision=1,
                                              reference="m1"), "Bob-only")
+        self.assertEqual(self.access.binding(ph)["epoch"], ja.epoch)
         self.assertEqual(self.access.read(ph, epoch=ja.epoch)["head"], 1)
         with self.assertRaises(StreamError):
             self.access.read(bt, epoch=ja.epoch)
@@ -99,11 +103,11 @@ class Identity(unittest.TestCase):
 
     def test_expiry_and_revocation(self):
         a, s = self.login("alice")
-        _, code = self.id.invite(s, ["csf.read"], ttl=2)
+        _, code = self.id.invite(s, ["csf.read"], epoch="testepoch", ttl=2)
         self.now += 3
         with self.assertRaises(StreamError):
             self.id.redeem(code)
-        _, code2 = self.id.invite(s, ["csf.read"])
+        _, code2 = self.id.invite(s, ["csf.read"], epoch="testepoch")
         _, token = self.device(s)
         self.id.logout(s)
         with self.assertRaises(StreamError):
@@ -134,3 +138,16 @@ class Identity(unittest.TestCase):
         self.now += 301
         with self.assertRaises(StreamError):
             self.id.invite(s, ["csf.read"])
+
+    def test_epoch_change_requires_new_enrollment(self):
+        a, s = self.login("alice")
+        j = self.journal(a, "Alice-only")
+        _, token = self.device(s)
+        replacement = CsfJournal(self.root / "replacement.db", a.account_id, a.brain_id)
+        self.journals[a] = replacement
+        with self.assertRaises(StreamError):
+            self.access.binding(token)
+        with self.assertRaises(StreamError):
+            self.access.read(token, epoch=replacement.epoch)
+        _, new_token = self.device(s)
+        self.assertEqual(self.access.binding(new_token)["epoch"], replacement.epoch)

@@ -6,7 +6,7 @@ from dataclasses import asdict
 
 from aiohttp import web
 
-from laap_brain.csf_stream import StreamError, CsfJournal
+from laap_brain.csf_stream import StreamError, CsfJournal, VerifiedBody
 from laap_brain.csf_runtime import MemoryRevision
 
 
@@ -22,13 +22,38 @@ class TenantAccess:
         self.journal_for = journal_for
         self.memory_lookup = memory_lookup
 
-    def _journal(self, device):
-        account = device.account
-        j = self.journal_for(account)
+    def _account_journal(self, account):
+        try:
+            j = self.journal_for(account)
+        except KeyError:
+            raise StreamError("tenant_unavailable") from None
         if not isinstance(j, CsfJournal) or (j.owner, j.brain) != (
                 account.account_id, account.brain_id):
             raise StreamError("authority_mismatch")
         return j
+
+    def _journal(self, device):
+        j = self._account_journal(device.account)
+        if device.epoch != j.epoch:
+            raise StreamError("device_rebind_required")
+        return j
+
+    def invite(self, session, scopes):
+        account = self.identity.account(session)
+        j = self._account_journal(account)
+        # Confirm journal is active before issuing an enrollment for this epoch.
+        j.read(VerifiedBody(account.account_id, account.brain_id, "coordinator"),
+               epoch=j.epoch, limit=1)
+        return self.identity.invite(session, scopes, epoch=j.epoch)
+
+    def binding(self, token):
+        device = self.identity.verify_device(token, "csf.read")
+        j = self._journal(device)
+        j.read(device.claim(), epoch=j.epoch, limit=1)
+        if self.identity.verify_device(token, "csf.read") != device:
+            raise StreamError("unauthorized")
+        return {"brain_id": j.brain, "epoch": j.epoch, "body_id": device.body_id,
+                "shouldDispatchAction": False}
 
     def read(self, token, *, epoch, after_seq=0, limit=32):
         device = self.identity.verify_device(token, "csf.read")
@@ -101,14 +126,14 @@ def create_identity_app(identity, access):
 
     async def invite(req):
         p = await payload(req, ("scopes",))
-        body, code = await asyncio.to_thread(identity.invite, bearer(req), p["scopes"])
+        body, code = await asyncio.to_thread(access.invite, bearer(req), p["scopes"])
         return web.json_response({"body_id": body, "enrollment_code": code})
 
     async def redeem(req):
         p = await payload(req, ("enrollment_code",))
         device, token = await asyncio.to_thread(identity.redeem, p["enrollment_code"])
         return web.json_response({"body_id": device.body_id, "brain_id": device.account.brain_id,
-                                  "token": token, "scopes": sorted(device.scopes)})
+                                  "token": token, "scopes": sorted(device.scopes), "epoch": device.epoch})
 
     async def devices(req):
         return web.json_response({"devices": await asyncio.to_thread(
@@ -122,6 +147,9 @@ def create_identity_app(identity, access):
     async def logout(req):
         await asyncio.to_thread(identity.logout, bearer(req))
         return web.json_response({"logged_out": True})
+
+    async def binding(req):
+        return web.json_response(await asyncio.to_thread(access.binding, bearer(req)))
 
     async def read(req):
         p = await payload(req, ("epoch", "after_seq", "limit"))
@@ -139,6 +167,7 @@ def create_identity_app(identity, access):
     app.router.add_post("/v1/devices/redeem", redeem)
     app.router.add_get("/v1/devices", devices)
     app.router.add_post("/v1/devices/revoke", revoke)
+    app.router.add_get("/v1/csf/binding", binding)
     app.router.add_post("/v1/csf/read", read)
     app.router.add_post("/v1/memory/resolve", resolve)
     return app
