@@ -8,7 +8,7 @@ Research input: 2026-12-23 daily AGI brief (recovered recommendation summary, no
 - The verifier MUST query an authenticated external executor receipt store and independently check expected task postconditions, identity, scope, actual outcome and artifact digest. No default trust, no model-controlled verifier.
 - Missing/false/error verification yields Unconfirmed. Recovery never re-dispatches; a pending Verifying task blocks migration. No automatic regrant, including after lease expiry.
 - Legacy finish(completed) now fails closed. Historical completed rows without verified evidence project as Unconfirmed. Other legacy outcomes are retained for compatibility and are not certified evidence.
-- Read-only task_state is scoped to the executing body. Do not publish a completed CSF phase from model text. Existing raw CSF publish is a trusted coordinator API; its production wiring and frame schema remain unchanged, and must be gated by task_state before claiming completion. Evidence is not yet carried on the existing CSF wire.
+- Read-only task_state is scoped to the executing body. Do not publish a completed CSF phase from model text. Existing CSF publish now rejects completed frames with missing task refs or any uncertified task in the same SQLite transaction. The frame schema remains unchanged; preexisting historic frames are not rewritten, and evidence references are not yet carried on the existing CSF wire.
 - Deterministic backend selection respects modality, tier, local-only, runtime, cost, latency and observed availability. Runtime labels allow OpenVINO/SYCL/oneAPI inventory without claiming those adapters exist. No implicit fallback outside constraints.
 
 ## Integration gates

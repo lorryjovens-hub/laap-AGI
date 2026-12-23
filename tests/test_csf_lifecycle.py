@@ -79,11 +79,23 @@ class Lifecycle(unittest.TestCase):
         self.agency.evidence_verifier = lambda candidate: candidate == e
         self.assertEqual(self.agency.stage_completion(self.pc, lease, e), "verifying")
         self.assertEqual(self.agency.task_state(self.pc, "t1")["state"], "Verifying")
+        def publish_completed(task_refs):
+            return self.j.publish(self.pc, event_id="done1", expected_seq=0,
+                                  phase="completed", memory_revision=0, state={},
+                                  memory_refs=[], task_refs=task_refs)
+        with self.assertRaises(StreamError):
+            publish_completed(["t1"])
         with self.assertRaises(StreamError):
             freeze_and_backup(self.j, self.root / "blocked2.db", quiesced=True)
         self.assertEqual(self.agency.verify_completion(self.pc, lease, e), "completed")
         self.assertEqual(self.agency.verify_completion(self.pc, lease, e), "completed")
         self.assertEqual(self.agency.task_state(self.pc, "t1")["evidence_ref"], "receipt1")
+        with self.assertRaises(StreamError):
+            publish_completed([])
+        with self.assertRaises(StreamError):
+            publish_completed(["t1", "unknown"])
+        self.assertEqual(publish_completed(["t1"])["phase"], "completed")
+        self.assertFalse(publish_completed(["t1"])["shouldDispatchAction"])
         with self.assertRaises(StreamError):
             self.agency.finish(self.pc, lease, "other", "completed")
 
