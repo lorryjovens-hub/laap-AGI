@@ -20,6 +20,8 @@ import json
 import os
 import time
 import logging
+import tempfile
+import threading
 from pathlib import Path
 from typing import Optional, Dict, Any, Literal
 
@@ -60,6 +62,7 @@ class CognitiveBus:
         self.quantum_output = self.state_dir / "quantum_output.json"
         self.poll_interval = poll_interval_us / 1_000_000  # μs → s
         self.max_poll = max_poll_attempts
+        self._route_lock = threading.Lock()
 
         # 缓存上次读取的时间戳，用于检测新输出
         self._last_psi_cycle: int = 0
@@ -85,8 +88,19 @@ class CognitiveBus:
                 payload["needs_override"] = needs_override
 
             self.input_queue.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.input_queue, "w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False)
+            # Same-directory replacement prevents readers from seeing partial JSON.
+            temporary = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=self.input_queue.parent,
+                    prefix=".input-", suffix=".tmp", delete=False,
+                ) as handle:
+                    temporary = Path(handle.name)
+                    json.dump(payload, handle, ensure_ascii=False, allow_nan=False)
+                os.replace(temporary, self.input_queue)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
             return True
         except Exception as e:
             logger.warning(f"[CognitiveBus] 写入 input_queue 失败: {e}")
@@ -102,7 +116,8 @@ class CognitiveBus:
             if not self.state_file.exists():
                 return None
             with open(self.state_file, "r", encoding="utf-8") as f:
-                return json.load(f)
+                state = json.load(f)
+                return state if isinstance(state, dict) else None
         except (json.JSONDecodeError, IOError) as e:
             logger.debug(f"[CognitiveBus] 读取 state 失败: {e}")
             return None
@@ -113,7 +128,7 @@ class CognitiveBus:
         psi_core 在 500μs 内处理输入并写入最新 state。
         但因为文件系统延迟，我们最多等待 timeout_ms。
         """
-        deadline = time.time() + timeout_ms / 1000.0
+        deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
 
         for attempt in range(self.max_poll):
             state = self.read_psi_state()
@@ -122,20 +137,20 @@ class CognitiveBus:
                 engine = state.get("quantum_engine", "none")
 
                 # 检查是否有新周期（引擎处理了新输入）
-                if psi_cycle > previous_cycle or (psi_cycle == previous_cycle and psi_cycle > 0):
+                if type(psi_cycle) is int and psi_cycle > previous_cycle:
                     # 还要检查引擎是否确实有输出
                     if engine != "none" or state.get("quantum_response", ""):
                         self._last_psi_cycle = psi_cycle
                         self._last_engine = engine
                         return state
 
-            if time.time() >= deadline:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 break
+            time.sleep(min(self.poll_interval, remaining))
 
-            time.sleep(self.poll_interval)
-
-        # 超时 — 返回最近一次能读到的 state（如果有）
-        return self.read_psi_state()
+        # Timeout is not a new response. Never inject a stale engine result.
+        return None
 
     # ════════════════════════════════════════════════════════
     # 3. 核心路由逻辑
@@ -154,27 +169,22 @@ class CognitiveBus:
                 psi_state: dict (full state for context)
                 cognitive_context: str (formatted for LLM injection)
         """
-        self._stats["route_count"] += 1
-        previous_cycle = self._last_psi_cycle
-
-        # 1. 记录发送前的时间
-        t0 = time.time()
-
-        # 2. 写消息到 psi_core
-        sent = self.send_to_psi_core(user_message)
-        if not sent:
-            return self._make_decision(
-                decision="error",
-                source="io_error",
-                response="",
-                psi_state=None,
+        # The legacy mailbox supports one outstanding route per instance.
+        # A new cycle is only a freshness check, not request-ID correlation.
+        with self._route_lock:
+            self._stats["route_count"] += 1
+            baseline = self.read_psi_state() or {}
+            cycle = baseline.get("psi_cycle", 0)
+            previous_cycle = max(
+                self._last_psi_cycle, cycle if type(cycle) is int else 0
             )
-
-        # 3. 轮询响应
-        state = self.poll_for_response(previous_cycle, timeout_ms)
-
-        # 4. 路由决策
-        return self._classify(state, t0, user_message)
+            t0 = time.monotonic()
+            if not self.send_to_psi_core(user_message):
+                return self._make_decision(
+                    decision="error", source="io_error", response="", psi_state=None
+                )
+            state = self.poll_for_response(previous_cycle, timeout_ms)
+            return self._classify(state, t0, user_message)
 
     def _classify(
         self,
@@ -194,7 +204,7 @@ class CognitiveBus:
         engine = state.get("quantum_engine", "none") or "none"
         response_text = state.get("quantum_response", "") or ""
         latency = state.get("quantum_latency_us", 0.0)
-        elapsed_us = (time.time() - t0) * 1_000_000
+        elapsed_us = (time.monotonic() - t0) * 1_000_000
 
         # ── 路由规则 ──
         if engine.startswith("qre_"):
@@ -383,7 +393,7 @@ class CognitiveBus:
     def _read_agi_output(self) -> str:
         """读取 AGI 模块的最新输出（如果存在且有新内容）。"""
         try:
-            agi_file = STATE_DIR / "agi_output.json"
+            agi_file = self.state_dir / "agi_output.json"
             if not agi_file.exists():
                 return ""
 

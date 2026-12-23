@@ -32,6 +32,24 @@ logger = logging.getLogger("laap.agi.cognitive_bus_sync")
 
 # HMAC-SHA256 签名长度（字节）
 HMAC_SIGNATURE_LEN = 32
+MAX_SYNC_PAYLOAD_BYTES = 8 * 1024 * 1024
+FRAME_READ_TIMEOUT = 5.0
+
+
+def _recv_exact(conn: socket.socket, size: int, deadline: float) -> bytes:
+    """Read a complete bounded field under one monotonic deadline."""
+    buffer = bytearray()
+    while len(buffer) < size:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("sync frame deadline exceeded")
+        conn.settimeout(remaining)
+        chunk = conn.recv(min(65536, size - len(buffer)))
+        if not chunk:
+            raise EOFError("incomplete sync frame")
+        buffer.extend(chunk)
+    return bytes(buffer)
+
 # 预共享密钥环境变量名
 PSK_ENV_VAR = "LAAP_BUS_PSK"
 
@@ -147,8 +165,8 @@ class CognitiveBusSyncNode:
             # 开发模式降级：生成临时密钥（不安全，仅适合本地测试）
             psk = secrets.token_hex(32)
             logger.warning(
-                f"CognitiveBus running without pre-shared key, generated ephemeral key: {psk}"
-                f"（仅适合开发模式）"
+                "CognitiveBus running without pre-shared key; using isolated ephemeral key "
+                "(development only)"
             )
         # 派生 HMAC 密钥（不直接使用原始 PSK）
         self._hmac_key = hashlib.sha256(psk.encode("utf-8")).digest()
@@ -342,6 +360,8 @@ class CognitiveBusSyncNode:
         try:
             sock.connect((host, port))
             msg_bytes = data.encode("utf-8")
+            if not 0 < len(msg_bytes) <= MAX_SYNC_PAYLOAD_BYTES:
+                raise ValueError("sync payload size out of bounds")
             signature = self._sign(msg_bytes)
             length = len(msg_bytes).to_bytes(4, "big")
             sock.sendall(length + signature + msg_bytes)
@@ -400,42 +420,14 @@ class CognitiveBusSyncNode:
         验证失败：记录来源地址警告并丢弃（不记录 payload 内容）。
         """
         try:
-            # 读长度前缀
-            raw_len = conn.recv(4)
-            if len(raw_len) < 4:
-                return
+            deadline = time.monotonic() + FRAME_READ_TIMEOUT
+            raw_len = _recv_exact(conn, 4, deadline)
             msg_len = int.from_bytes(raw_len, "big")
-
-            # 向后兼容性：长度 < 32 视为旧的无签名格式，拒绝
-            if msg_len < HMAC_SIGNATURE_LEN:
-                logger.warning(
-                    f"Dropped message from {addr}: message too short ({msg_len} bytes), "
-                    f"legacy unsigned format not supported"
-                )
+            if not 0 < msg_len <= MAX_SYNC_PAYLOAD_BYTES:
+                logger.warning("Dropped message from %s: invalid payload size", addr)
                 return
-
-            # 读 32 字节 HMAC 签名
-            signature = b""
-            while len(signature) < HMAC_SIGNATURE_LEN:
-                chunk = conn.recv(HMAC_SIGNATURE_LEN - len(signature))
-                if not chunk:
-                    break
-                signature += chunk
-            if len(signature) < HMAC_SIGNATURE_LEN:
-                logger.warning(
-                    f"Dropped message from {addr}: incomplete HMAC signature"
-                )
-                return
-
-            # 读 payload
-            payload_bytes = b""
-            while len(payload_bytes) < msg_len:
-                chunk = conn.recv(min(4096, msg_len - len(payload_bytes)))
-                if not chunk:
-                    break
-                payload_bytes += chunk
-            if not payload_bytes:
-                return
+            signature = _recv_exact(conn, HMAC_SIGNATURE_LEN, deadline)
+            payload_bytes = _recv_exact(conn, msg_len, deadline)
 
             # HMAC 验证
             if not self._verify(payload_bytes, signature):
