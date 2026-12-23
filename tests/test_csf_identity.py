@@ -16,7 +16,7 @@ class Identity(unittest.TestCase):
         self.now = 1000
         # Synthetic verifier fixture only, never an actual government service.
         def provider(issuer):
-            return lambda credential, nonce: VerifiedIdentity(issuer, credential, nonce)
+            return lambda credential, nonce: VerifiedIdentity(issuer, credential, nonce, self.now)
         self.id = IdentityAuthority(self.root / "identity.db", subject_key=b"k" * 32,
             providers={"laap": provider("laap"), "national-fixture": provider("national-fixture")},
             clock=lambda: self.now)
@@ -133,7 +133,12 @@ class Identity(unittest.TestCase):
         self.id._providers["laap"] = lambda credential, nonce: {"sub": "forged"}
         with self.assertRaises(StreamError):
             self.id.complete("laap", nonce, "forged")
-        self.id._providers["laap"] = lambda c, n: VerifiedIdentity("laap", c, n)
+        self.id._providers["laap"] = lambda c, n: VerifiedIdentity("laap", c, n, self.now)
+        stale = self.id.challenge("laap")
+        self.id._providers["laap"] = lambda c, n: VerifiedIdentity("laap", c, n, self.now - 301)
+        with self.assertRaises(StreamError):
+            self.id.complete("laap", stale, "alice")
+        self.id._providers["laap"] = lambda c, n: VerifiedIdentity("laap", c, n, self.now)
         _, s = self.login("alice")
         self.now += 301
         with self.assertRaises(StreamError):
@@ -151,3 +156,64 @@ class Identity(unittest.TestCase):
             self.access.read(token, epoch=replacement.epoch)
         _, new_token = self.device(s)
         self.assertEqual(self.access.binding(new_token)["epoch"], replacement.epoch)
+
+
+from aiohttp.test_utils import AioHTTPTestCase
+from laap_brain.csf_tenant_gateway import create_identity_app
+
+
+class IdentityHTTP(AioHTTPTestCase):
+    async def get_application(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.identity = IdentityAuthority(self.root / "identity.db",
+            subject_key=b"t" * 32, providers={"fixture": lambda c, n:
+                VerifiedIdentity("fixture", c, n, 1000)}, clock=lambda: 1000)
+        self.journals = {}
+        self.access = TenantAccess(self.identity, self.journals.__getitem__,
+            lambda a, d, rev, ref: {"tenant": a.tenant_id, "text": "fixture"})
+        return create_identity_app(self.identity, self.access)
+
+    async def test_http_scoped_registration_memory_and_revoke(self):
+        r = await self.client.post("/v1/identity/challenge",
+            json={"issuer": "fixture", "link": False, "consent": False})
+        self.assertEqual(r.status, 200)
+        nonce = (await r.json())["nonce"]
+        r = await self.client.post("/v1/identity/complete", json={
+            "issuer": "fixture", "nonce": nonce, "credential": "opaque-fixture", "link": False})
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.headers["Cache-Control"], "private, no-store")
+        login = await r.json()
+        a = self.identity.account(login["session"])
+        session = {"Authorization": "Bearer " + login["session"]}
+        j = CsfJournal(self.root / "tenant.db", a.account_id, a.brain_id)
+        self.journals[a] = j
+        MemoryRevision(j).record("commit", 0, ["m1"])
+        r = await self.client.post("/v1/devices/invite", headers=session,
+            json={"scopes": ["csf.read", "memory.read"]})
+        self.assertEqual(r.status, 200)
+        invitation = await r.json()
+        r = await self.client.post("/v1/devices/redeem",
+            json={"enrollment_code": invitation["enrollment_code"]})
+        self.assertEqual(r.status, 200)
+        device = await r.json()
+        bearer = {"Authorization": "Bearer " + device["token"]}
+        r = await self.client.get("/v1/csf/binding", headers=bearer)
+        self.assertEqual((await r.json())["epoch"], j.epoch)
+        r = await self.client.post("/v1/memory/resolve", headers=bearer,
+            json={"epoch": j.epoch, "revision": 1, "reference": "m1"})
+        self.assertEqual(r.status, 200)
+        self.assertEqual((await r.json())["memory"]["tenant"], a.tenant_id)
+        r = await self.client.post("/v1/memory/resolve", headers=bearer,
+            json={"epoch": j.epoch, "revision": 1, "reference": "m1", "tenant_id": "other"})
+        self.assertEqual(r.status, 400)
+        r = await self.client.post("/v1/devices/invite", headers=bearer,
+            json={"scopes": ["csf.read"]})
+        self.assertEqual(r.status, 401)
+        r = await self.client.post("/v1/devices/revoke", headers=session,
+            json={"body_id": device["body_id"]})
+        self.assertEqual(r.status, 200)
+        r = await self.client.post("/v1/memory/resolve", headers=bearer,
+            json={"epoch": j.epoch, "revision": 1, "reference": "m1"})
+        self.assertEqual(r.status, 401)

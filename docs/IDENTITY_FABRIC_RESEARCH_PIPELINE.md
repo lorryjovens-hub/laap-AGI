@@ -22,7 +22,7 @@ are present, and no live national provider is connected.
 ## Implementation
 
 - csf_identity: allowlisted trusted verification adapter, one-use challenge,
-  fresh session and explicit consent for linking, unique issuer/HMAC-subject
+  provider-verified recent authentication time, fresh session and explicit consent for linking, unique issuer/HMAC-subject
   binding, independent account/tenant/brain IDs; bearer sessions are hashed,
   scoped invitations are single-use, expire in <=600 seconds and require a fresh
   main-account session. Device tokens expire after 24 hours, stored as digests.
@@ -65,7 +65,7 @@ Do not log response bodies. Pair only on an authenticated out-of-band channel.
 Cross-process canonical journal ownership and external fencing remain deployment
 requirements; re-enroll after epoch change. Auth operations must be protected by
 a vetted IdP implementation (e.g. OIDC authorization code + PKCE with appropriate
-issuer, audience, nonce, expiry/signature and state validation, if supported).
+issuer, audience, nonce, expiry/signature, auth_time/assurance and state validation, if supported).
 Avoid custom token crypto and do not expose a fixture verifier to real traffic.
 
 ## Research pipeline
@@ -87,6 +87,6 @@ python -m unittest discover -s tests -p 'test_research_pipeline.py'
 
 Synthetic tests cover consent, unique linking, token/nonce expiry and replay,
 revocation, tenant/epoch isolation, shared authoritative memory reference,
-research dedupe, required exact-head CI and draft PR restrictions. No actual
+research dedupe, required exact-head CI and draft PR restrictions, and an aiohttp registration/read/revoke flow. No actual
 national identity, hardware, live memory backend or production CI result claimed
 until separately observed. No private data or secrets included in this PR.

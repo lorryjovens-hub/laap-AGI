@@ -26,13 +26,15 @@ TOKEN_TTL = 86400
 class VerifiedIdentity:
     """Only returned by a configured provider adapter after cryptographic verification.
 
-    Adapter checks issuer, audience, nonce, signature, expiry and replay as applicable.
+    Adapter checks issuer, audience, nonce, signature, expiry, replay and actual
+    authentication time/assurance as applicable. Do not synthesize auth_time.
     subject must be a stable, provider-issued opaque RP identifier, never a civil ID.
     A provider offering only a yes/no attestation cannot supply this identity binding.
     """
     issuer: str
     subject: str
     nonce: str
+    authenticated_at: int
 
 
 @dataclass(frozen=True)
@@ -174,7 +176,9 @@ class IdentityAuthority:
             raise StreamError("identity_unverified") from None
         if (not isinstance(claim, VerifiedIdentity) or claim.issuer != issuer
                 or claim.nonce != nonce or not isinstance(claim.subject, str)
-                or not 1 <= len(claim.subject) <= 512):
+                or not 1 <= len(claim.subject) <= 512
+                or type(claim.authenticated_at) is not int
+                or not 0 <= self._now() - claim.authenticated_at <= 300):
             raise StreamError("identity_unverified")
         subject_mac = hmac.new(self._key, json.dumps(
             [issuer, claim.subject], ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
@@ -207,7 +211,7 @@ class IdentityAuthority:
                 db.execute("INSERT INTO identities VALUES(?,?,?)",
                            (issuer, subject_mac, account.account_id))
             db.execute("INSERT INTO sessions VALUES(?,?,?,?)",
-                       (_digest(token), account.account_id, now, now + 3600))
+                       (_digest(token), account.account_id, claim.authenticated_at, now + 3600))
             return account, token
 
     def account(self, session):
