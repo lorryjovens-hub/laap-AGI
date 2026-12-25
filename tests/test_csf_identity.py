@@ -141,8 +141,8 @@ class Identity(unittest.TestCase):
         self.id._providers["laap"] = lambda c, n: VerifiedIdentity("laap", c, n, self.now)
         _, s = self.login("alice")
         self.now += 301
-        with self.assertRaises(StreamError):
-            self.id.invite(s, ["csf.read"])
+        with self.assertRaisesRegex(StreamError, "^unauthorized$"):
+            self.id.invite(s, ["csf.read"], epoch="testepoch")
 
     def test_epoch_change_requires_new_enrollment(self):
         a, s = self.login("alice")
