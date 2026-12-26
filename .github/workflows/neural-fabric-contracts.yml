@@ -1,0 +1,22 @@
+name: Neural Fabric contracts
+on:
+  pull_request:
+    paths:
+      - 'research/neural_fabric/**'
+      - '.github/workflows/neural-fabric-contracts.yml'
+  push:
+    branches: ['research/neural-fabric-v05-integration']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m unittest discover -s research/neural_fabric -v
