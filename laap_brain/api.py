@@ -489,6 +489,8 @@ def create_app() -> web.Application:
     app.router.add_post("/v1/chat/completions", handle_chat_completions)
     app.router.add_post("/v1/cognitive_state", handle_cognitive_state)
     app.router.add_post("/v1/recall_memory", handle_recall_memory)
+    from laap_brain.continuity import install_recall
+    install_recall(app, handle_recall_memory)
     app.router.add_post("/v1/reflect", handle_reflect)
     app.router.add_post("/v1/express", handle_express)
     app.router.add_post("/v1/bootstrap", handle_bootstrap)
