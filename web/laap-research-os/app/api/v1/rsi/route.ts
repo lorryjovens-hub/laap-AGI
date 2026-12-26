@@ -1,0 +1,2 @@
+import { NextResponse } from "next/server";
+export async function GET(){return NextResponse.json({status:"ready",loop:["problem","hypothesis","experiment","verification","evidence","improvement","capability_delta","next_cycle"],gates:{evidenceRequired:true,maxRisk:.35,weightsMutation:false,productionMutation:false},capabilityDelta:{proofSearchRate:0,formalizationSuccess:0,repairSuccess:0,researchLatency:0}});}
