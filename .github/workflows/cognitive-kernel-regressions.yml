@@ -1,0 +1,27 @@
+name: Cognitive kernel regressions
+on:
+  pull_request:
+    paths:
+      - 'laap/agi/cognitive_bus_sync.py'
+      - 'aris_brain/cognitive_bus.py'
+      - 'tests/test_cognitive_transport_hardening.py'
+      - '.github/workflows/cognitive-kernel-regressions.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'laap/agi/cognitive_bus_sync.py'
+      - 'aris_brain/cognitive_bus.py'
+      - 'tests/test_cognitive_transport_hardening.py'
+      - '.github/workflows/cognitive-kernel-regressions.yml'
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s tests -p test_cognitive_transport_hardening.py -v
