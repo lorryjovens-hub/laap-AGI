@@ -1,0 +1,7 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://laap.dev/schema/body-manifest/v0",
+  "title":"LAAP Body Manifest v0","type":"object","required":["body_id","name","body_class","protocol_version"],
+  "properties":{"body_id":{"type":"string"},"name":{"type":"string"},"body_class":{"type":"string"},"protocol_version":{"const":"lnp/v0"},"capabilities":{"type":"array","items":{"type":"string"}},"sensors":{"type":"array","items":{"type":"string"}},"actuators":{"type":"array","items":{"type":"string"}},"compute":{"type":"object"},"metadata":{"type":"object"}},
+  "additionalProperties":false
+}

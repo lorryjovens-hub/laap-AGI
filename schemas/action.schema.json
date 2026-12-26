@@ -1,0 +1,7 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://laap.dev/schema/action/v0","title":"LAAP Action Request v0","type":"object",
+  "required":["life_id","body_id","capability","nonce","expires_at"],
+  "properties":{"life_id":{"type":"string"},"body_id":{"type":"string"},"capability":{"type":"string"},"arguments":{"type":"object"},"risk":{"enum":["low","medium","high","critical"]},"budget":{"type":"object"},"goal_id":{"type":["string","null"]},"nonce":{"type":"string"},"expires_at":{"type":"number"},"expected_effect":{"type":"object"}},
+  "additionalProperties":false
+}
