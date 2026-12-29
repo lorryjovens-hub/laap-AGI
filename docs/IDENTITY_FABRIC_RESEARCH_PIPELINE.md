@@ -90,3 +90,24 @@ revocation, tenant/epoch isolation, shared authoritative memory reference,
 research dedupe, required exact-head CI and draft PR restrictions, and an aiohttp registration/read/revoke flow. No actual
 national identity, hardware, live memory backend or production CI result claimed
 until separately observed. No private data or secrets included in this PR.
+
+
+## Official LAAP account bridge (opt-in)
+The official D1 users table remains the account authority. `LAAPGrantProvider` in
+`laap_brain/csf_laap_provider.py` validates a short-lived, one-use grant at the
+fixed HTTPS issuer https://laap.cn, audience laap-agi, exact challenge nonce
+and actual fresh authentication time. Server redemption key must be supplied
+by the host from a dedicated secret store; do not pass it to browser, device,
+frontend or log. Configure explicitly:
+`providers={"https://laap.cn": LAAPGrantProvider(server_only_key)}`.
+No redirects, bounded response, strict field set, no email-to-tenant inference.
+The official opaque subject maps through the existing unique identity binding;
+AGI account/tenant/brain IDs remain distinct. Device invite, scope and
+revocation remain the existing authority. The accompanying official repository
+draft documents and implements the feature-flagged grant API (laap--official
+PR #6). Both must be reviewed and deployed together, with user consent UI,
+rate limiting, genuine issuer and D1 verification, cross-service account
+revocation, and actual client/physical device tests before enabling.
+The new tests use a synthetic response at the fixed adapter boundary and
+actual IdentityAuthority/SQLite; they do not prove production TLS or official
+service availability. WeChat and national ID are not enabled.
