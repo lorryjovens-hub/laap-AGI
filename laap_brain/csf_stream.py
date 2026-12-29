@@ -112,6 +112,18 @@ class CsfJournal:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             self._require_active(db)
+            # Completion in the shared stream is a certification, not a model claim.
+            # Keep the v1 wire shape; verify durable evidence in the same transaction.
+            if phase == "completed":
+                if not payload["task_refs"] or not db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='csf_execution_evidence'").fetchone():
+                    raise StreamError("verified_evidence_required")
+                for task_id in payload["task_refs"]:
+                    row = db.execute("""SELECT a.status,e.verified FROM csf_agency a
+                        JOIN csf_execution_evidence e ON a.task=e.task
+                        WHERE a.task=?""", (task_id,)).fetchone()
+                    if row != ("completed", 1):
+                        raise StreamError("verified_evidence_required")
             existing = db.execute("SELECT seq,payload FROM frames WHERE event_id=?", (event_id,)).fetchone()
             if existing:
                 if existing[1] != encoded or existing[0] != expected_seq + 1:

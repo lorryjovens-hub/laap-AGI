@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from laap_brain.csf_stream import CsfJournal, VerifiedBody, StreamError
 from laap_brain.csf_authority import BodyAuthority
 from laap_brain.csf_runtime import MemoryRevision, CognitivePublisher
-from laap_brain.csf_agency import Agency
+from laap_brain.csf_agency import Agency, ExecutionEvidence
 from laap_brain.csf_migration import freeze_and_backup, activate_offline_backup
 from laap_brain.csf_checkpoint import Checkpoint
 from laap_brain.csf_client import Cursor
@@ -71,10 +71,70 @@ class Lifecycle(unittest.TestCase):
             self.agency.grant(self.phone, "t1", approved=True)
         with self.assertRaises(StreamError):
             freeze_and_backup(self.j, self.root / "blocked.db", quiesced=True)
-        self.agency.finish(self.pc, lease, "receipt1", "completed")
-        self.agency.finish(self.pc, lease, "receipt1", "completed")
+        with self.assertRaises(StreamError):
+            self.agency.finish(self.pc, lease, "receipt1", "completed")
+        e = ExecutionEvidence("owner", "brain", self.j.epoch, "t1", "pc", 1,
+                              "receipt1", "a" * 64)
+        # Fixture simulates a trusted independent receipt lookup, not live hardware.
+        self.agency.evidence_verifier = lambda candidate: candidate == e
+        self.assertEqual(self.agency.stage_completion(self.pc, lease, e), "verifying")
+        self.assertEqual(self.agency.task_state(self.pc, "t1")["state"], "Verifying")
+        def publish_completed(task_refs):
+            return self.j.publish(self.pc, event_id="done1", expected_seq=0,
+                                  phase="completed", memory_revision=0, state={},
+                                  memory_refs=[], task_refs=task_refs)
+        with self.assertRaises(StreamError):
+            publish_completed(["t1"])
+        with self.assertRaises(StreamError):
+            freeze_and_backup(self.j, self.root / "blocked2.db", quiesced=True)
+        self.assertEqual(self.agency.verify_completion(self.pc, lease, e), "completed")
+        self.assertEqual(self.agency.verify_completion(self.pc, lease, e), "completed")
+        self.assertEqual(self.agency.task_state(self.pc, "t1")["evidence_ref"], "receipt1")
+        with self.assertRaises(StreamError):
+            publish_completed([])
+        with self.assertRaises(StreamError):
+            publish_completed(["t1", "unknown"])
+        self.assertEqual(publish_completed(["t1"])["phase"], "completed")
+        self.assertFalse(publish_completed(["t1"])["shouldDispatchAction"])
         with self.assertRaises(StreamError):
             self.agency.finish(self.pc, lease, "other", "completed")
+
+    def test_unverified_receipt_and_scope(self):
+        lease = self.agency.grant(self.pc, "t2", approved=True)
+        self.agency.begin(self.pc, lease)
+        e = ExecutionEvidence("owner", "brain", self.j.epoch, "t2", "pc", 1,
+                              "receipt2", "b" * 64)
+        with self.assertRaises(StreamError):
+            self.agency.stage_completion(self.phone, lease, e)
+        self.assertEqual(self.agency.verify_completion(self.pc, lease, e), "unconfirmed")
+        self.assertEqual(self.agency.task_state(self.pc, "t2")["state"], "Unconfirmed")
+        self.assertIsNone(self.agency.task_state(self.pc, "t2")["evidence_ref"])
+        self.agency.evidence_verifier = lambda _: True
+        self.assertEqual(self.agency.verify_completion(self.pc, lease, e), "unconfirmed")
+        with self.assertRaises(StreamError):
+            self.agency.begin(self.pc, lease)
+        lease2 = self.agency.grant(self.pc, "t3", approved=True)
+        self.agency.begin(self.pc, lease2)
+        replay = ExecutionEvidence("owner", "brain", self.j.epoch, "t3", "pc", 1,
+                                   "receipt2", "b" * 64)
+        with self.assertRaises(StreamError):
+            self.agency.stage_completion(self.pc, lease2, replay)
+
+    def test_verification_interrupted_and_no_dispatch(self):
+        lease = self.agency.grant(self.pc, "t4", approved=True)
+        self.assertEqual(self.agency.task_state(self.pc, "t4")["state"], "Planned")
+        self.agency.begin(self.pc, lease)
+        self.assertEqual(self.agency.task_state(self.pc, "t4")["state"], "Executing")
+        e = ExecutionEvidence("owner", "brain", self.j.epoch, "t4", "pc", 1,
+                              "receipt4", "c" * 64)
+        self.agency.stage_completion(self.pc, lease, e)
+        reopened = Agency(self.j, lambda: self.now)
+        self.assertEqual(reopened.task_state(self.pc, "t4")["state"], "Verifying")
+        reopened.mark_uncertain("t4")
+        self.assertFalse(reopened.task_state(self.pc, "t4")["shouldDispatchAction"])
+        self.assertEqual(reopened.task_state(self.pc, "t4")["state"], "Unconfirmed")
+        with self.assertRaises(StreamError):
+            reopened.task_state(self.phone, "t4")
 
     def test_migrate_frozen_source_and_rebind(self):
         pair = self.auth.provision(self.phone)

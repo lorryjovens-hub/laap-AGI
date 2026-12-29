@@ -28,7 +28,7 @@ def freeze_and_backup(journal, target, *, quiesced=False):
             db.execute("BEGIN IMMEDIATE")
             journal._require_active(db)
             if _table(db, "csf_agency") and db.execute(
-                    "SELECT 1 FROM csf_agency WHERE status IN ('leased','running','unconfirmed') LIMIT 1").fetchone():
+                    "SELECT 1 FROM csf_agency WHERE status IN ('leased','running','verifying','unconfirmed') LIMIT 1").fetchone():
                 raise StreamError("unresolved_execution")
             db.execute("UPDATE csf_host SET active=0 WHERE singleton=1")
             if _table(db, "csf_bodies"):
@@ -55,7 +55,7 @@ def activate_offline_backup(path, owner_id, brain_id, *, old_host_fenced=False):
         if db.execute("SELECT active FROM csf_host WHERE singleton=1").fetchone() != (0,):
             raise StreamError("backup_not_frozen")
         if _table(db, "csf_agency") and db.execute(
-                "SELECT 1 FROM csf_agency WHERE status IN ('leased','running','unconfirmed') LIMIT 1").fetchone():
+                "SELECT 1 FROM csf_agency WHERE status IN ('leased','running','verifying','unconfirmed') LIMIT 1").fetchone():
             raise StreamError("unresolved_execution")
         if _table(db, "csf_bodies"):
             db.execute("UPDATE csf_bodies SET revoked=1")
