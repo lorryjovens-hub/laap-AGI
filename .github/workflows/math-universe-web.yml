@@ -1,0 +1,28 @@
+name: LAAP Mathematical Universe Web
+
+on:
+  push:
+    paths:
+      - "web/laap-universe/**"
+      - ".github/workflows/math-universe-web.yml"
+  pull_request:
+    paths:
+      - "web/laap-universe/**"
+      - ".github/workflows/math-universe-web.yml"
+
+jobs:
+  web-quality:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/laap-universe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/laap-universe/package.json
+      - run: npm install
+      - run: npx tsc --noEmit
+      - run: npm run build
